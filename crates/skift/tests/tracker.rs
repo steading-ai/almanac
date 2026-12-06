@@ -126,7 +126,7 @@ async fn a_finding_becomes_a_task_labelled_with_its_key() {
     assert_eq!(node["title"], "Fix it");
     assert_eq!(
         node["labels"],
-        json!(["almanac", "almanac-key:c5c2e8f4a0c5f1e0"])
+        json!(["almanac", "almanac-key:51083ea92b5ca020"])
     );
     assert!(node["body"].as_str().unwrap().contains("details"));
     assert!(node.get("assigneeKind").is_none());
@@ -173,7 +173,7 @@ async fn a_second_delivery_with_the_same_key_creates_nothing() {
     assert_eq!(list["filter"]["projects"], json!(["repo"]));
     assert_eq!(
         list["filter"]["labels"],
-        json!(["almanac", "almanac-key:c5c2e8f4a0c5f1e0"])
+        json!(["almanac", "almanac-key:51083ea92b5ca020"])
     );
 }
 
