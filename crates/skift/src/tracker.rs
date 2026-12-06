@@ -1,11 +1,13 @@
 //! `File` and `Ask` as skift nodes. A finding is a task in the target's project. A question is the
-//! same with `assignee_kind` USER, which makes it a gate that agents cannot claim.
+//! same with `assignee_kind` USER, which makes it a gate that agents cannot claim. `Resolve`
+//! completes the nodes, with the evidence as their result.
 use crate::client::Connect;
 use almanac::prelude::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const LABEL: &str = "almanac";
+const OPEN: &str = "STATUS_OPEN";
 const KEY_LABEL: &str = "almanac-key";
 /// The longest slug skift accepts.
 const LONGEST_SLUG: usize = 100;
@@ -154,6 +156,94 @@ impl SkiftTracker {
             .await
             .map(drop)
     }
+
+    /// The open nodes `item` names. A node almanac did not file is refused, not closed.
+    async fn resolving(&self, slug: &str, item: &Resolving) -> Result<Vec<Value>, StepError> {
+        match item {
+            Resolving::Filed(keys) if keys.is_empty() => Ok(vec![]),
+            Resolving::Filed(keys) => {
+                let labels: Vec<String> = keys.iter().map(|k| key_label(k)).collect();
+                let filter = json!({
+                    "projects": [slug],
+                    "labels": [LABEL],
+                    "anyLabels": labels,
+                    "status": OPEN,
+                });
+                let mut nodes = Vec::new();
+                let mut token = String::new();
+                loop {
+                    let list = json!({"filter": filter, "pageToken": token, "view": "VIEW_REFS"});
+                    let page = self.call("listing nodes", "ListNodes", list).await?;
+                    nodes.extend(page["nodes"].as_array().cloned().unwrap_or_default());
+                    match page["nextPageToken"].as_str() {
+                        Some(next) if !next.is_empty() => token = next.to_string(),
+                        _ => break,
+                    }
+                }
+                Ok(nodes)
+            }
+            Resolving::Named(name) => {
+                let name = name.to_string();
+                let Ok(number) = name.trim_start_matches('#').parse::<u64>() else {
+                    return Err(StepError(format!(
+                        "`{name}` is not a node number, so there is no node in {slug} to close; \
+                         name a skift node by its number"
+                    )));
+                };
+                let get =
+                    json!({"project": slug, "node": format!("#{number}"), "view": "VIEW_SUMMARY"});
+                let found = self.call("reading the node", "GetNode", get).await?;
+                let node = found["node"].clone();
+                let filed = node["labels"]
+                    .as_array()
+                    .is_some_and(|labels| labels.iter().any(|l| l.as_str() == Some(LABEL)));
+                if !filed {
+                    return Err(StepError(format!(
+                        "{slug}#{number} has no `{LABEL}` label, so almanac did not file it and \
+                         will not close it; close it by hand if it is done"
+                    )));
+                }
+                Ok(vec![node])
+            }
+        }
+    }
+
+    /// Completes `node` with `evidence` as its result. A node already done or dropped is left
+    /// alone, and an identical retry is the same request.
+    async fn close(
+        &self,
+        key: &str,
+        slug: &str,
+        node: &Value,
+        evidence: &str,
+    ) -> Result<(), StepError> {
+        if node["status"].as_str() != Some(OPEN) {
+            return Ok(());
+        }
+        // Proto JSON writes an int64 as a string.
+        let number = &node["number"];
+        let Some(number) = number
+            .as_str()
+            .and_then(|n| n.parse::<u64>().ok())
+            .or(number.as_u64())
+        else {
+            return Err(StepError(format!(
+                "a node in {slug} came back with no number, so it cannot be closed; this is a \
+                 bug in almanac or a change in skift's API"
+            )));
+        };
+        let reference = format!("#{number}");
+        let shown = quoted(&Untrusted::new(evidence.to_string()))?;
+        let body = format!("Closing on this evidence:\n\n{shown}");
+        let patch = json!({
+            "requestId": request_id(key, &reference, &body),
+            "project": slug,
+            "ops": [{"completeNode": {"node": reference, "result": {"body": body}}}],
+        });
+        self.call("closing the node", "ApplyPatch", patch)
+            .await
+            .map(drop)
+    }
 }
 
 impl Tracker for SkiftTracker {
@@ -181,6 +271,22 @@ impl Tracker for SkiftTracker {
                 None => quoted(body)?,
             };
             self.create(key, target, question, text, true).await
+        })
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        key: &'a str,
+        target: &'a Slug,
+        item: &'a Resolving,
+        evidence: &'a str,
+    ) -> BoxFuture<'a, Result<(), StepError>> {
+        Box::pin(async move {
+            let slug = project(target)?;
+            for node in self.resolving(&slug, item).await? {
+                self.close(key, &slug, &node, evidence).await?;
+            }
+            Ok(())
         })
     }
 }

@@ -46,26 +46,57 @@ async fn rpc(
             refused(200, json!({"project": {"slug": request["slug"]}}))
         }
         "ListNodes" => {
-            let wanted = request["filter"]["labels"].as_array().unwrap().clone();
+            let filter = &request["filter"];
             let nodes: Vec<Value> = fake
                 .nodes
                 .iter()
-                .filter(|n| n["labels"] == json!(wanted))
+                .filter(|n| matches(n, filter))
                 .cloned()
                 .collect();
             refused(200, json!({"nodes": nodes}))
+        }
+        "GetNode" => {
+            let number = request["node"].as_str().unwrap().trim_start_matches('#');
+            match fake.nodes.iter().find(|n| n["number"] == json!(number)) {
+                Some(node) => refused(200, json!({"node": node})),
+                None => refused(404, json!({"code": "not_found", "message": "no node"})),
+            }
         }
         "ApplyPatch" => {
             if let Some((status, body)) = fake.break_patch.clone() {
                 return refused(status, body);
             }
-            let mut node = request["ops"][0]["createNode"].clone();
-            node["reference"] = json!(format!("{project}#{}", fake.nodes.len() + 1));
+            let op = &request["ops"][0];
+            if let Some(complete) = op.get("completeNode") {
+                let number = complete["node"].as_str().unwrap().trim_start_matches('#');
+                let node = fake.nodes.iter_mut().find(|n| n["number"] == json!(number));
+                let node = node.expect("completing a node the fake holds");
+                node["status"] = json!("STATUS_DONE");
+                node["result"] = complete["result"].clone();
+                return refused(200, json!({"nodes": [node.clone()]}));
+            }
+            let mut node = op["createNode"].clone();
+            let number = (fake.nodes.len() + 1).to_string();
+            node["reference"] = json!(format!("{project}#{number}"));
+            node["number"] = json!(number);
+            node["status"] = json!("STATUS_OPEN");
             fake.nodes.push(node.clone());
             refused(200, json!({"nodes": [node]}))
         }
         _ => refused(404, json!({"code": "unimplemented"})),
     }
+}
+
+/// Skift's `NodeFilter`, for the fields the tracker sends: every one of `labels`, at least one of
+/// `anyLabels`, and `status`.
+fn matches(node: &Value, filter: &Value) -> bool {
+    let has = |label: &Value| node["labels"].as_array().unwrap().contains(label);
+    let all = filter["labels"].as_array().unwrap().iter().all(has);
+    let any = filter["anyLabels"]
+        .as_array()
+        .is_none_or(|labels| labels.iter().any(has));
+    let status = filter["status"].is_null() || filter["status"] == node["status"];
+    all && any && status
 }
 
 fn app(fake: &Shared) -> Router {
@@ -284,4 +315,109 @@ async fn a_unix_socket_address_reaches_skift() {
         .await
         .unwrap();
     assert_eq!(patches(&fake).len(), 1);
+}
+
+async fn filed(fake: Fake, keys: &[&str]) -> (SkiftTracker, Shared) {
+    let (tracker, shared) = skift(fake).await;
+    for key in keys {
+        let body = Untrusted::new(format!("found under {key}"));
+        tracker
+            .file(key, &target("repo"), "Fix it", &body)
+            .await
+            .unwrap();
+    }
+    shared.lock().unwrap().calls.clear();
+    (tracker, shared)
+}
+
+fn status(fake: &Shared, number: usize) -> Value {
+    fake.lock().unwrap().nodes[number - 1]["status"].clone()
+}
+
+#[tokio::test]
+async fn resolving_filed_work_completes_only_that_node_with_the_evidence() {
+    let (tracker, fake) = filed(existing("repo"), &["run-1:0", "run-1:1"]).await;
+    let filed = Resolving::Filed(vec!["run-1:0".to_string()]);
+    tracker
+        .resolve("run-2:0", &target("repo"), &filed, "the check is ok")
+        .await
+        .unwrap();
+    let patches = patches(&fake);
+    assert_eq!(patches.len(), 1, "{patches:?}");
+    let complete = &patches[0]["ops"][0]["completeNode"];
+    assert_eq!(complete["node"], "#1");
+    let result = complete["result"]["body"].as_str().unwrap();
+    assert!(result.contains("```text\nthe check is ok\n```"), "{result}");
+    assert!(
+        patches[0]["requestId"]
+            .as_str()
+            .unwrap()
+            .starts_with("almanac-")
+    );
+    assert_eq!(status(&fake, 1), "STATUS_DONE");
+    assert_eq!(status(&fake, 2), "STATUS_OPEN");
+}
+
+#[tokio::test]
+async fn a_node_already_closed_is_left_alone() {
+    let (tracker, fake) = filed(existing("repo"), &["run-1:0"]).await;
+    let filed = Resolving::Filed(vec!["run-1:0".to_string()]);
+    for _ in 0..2 {
+        tracker
+            .resolve("run-2:0", &target("repo"), &filed, "the check is ok")
+            .await
+            .unwrap();
+    }
+    assert_eq!(patches(&fake).len(), 1);
+}
+
+#[tokio::test]
+async fn nothing_filed_closes_nothing_and_calls_nothing() {
+    let (tracker, fake) = filed(existing("repo"), &["run-1:0"]).await;
+    tracker
+        .resolve("run-2:0", &target("repo"), &Resolving::Filed(vec![]), "ok")
+        .await
+        .unwrap();
+    assert!(fake.lock().unwrap().calls.is_empty());
+}
+
+#[tokio::test]
+async fn a_named_node_almanac_filed_is_completed() {
+    let (tracker, fake) = filed(existing("repo"), &["run-1:0"]).await;
+    let named = Resolving::Named("1".parse().unwrap());
+    tracker
+        .resolve("run-2:0", &target("repo"), &named, "merged")
+        .await
+        .unwrap();
+    assert_eq!(status(&fake, 1), "STATUS_DONE");
+}
+
+#[tokio::test]
+async fn a_named_node_almanac_did_not_file_is_refused() {
+    let mut fake = existing("repo");
+    fake.nodes.push(json!({
+        "number": "1",
+        "status": "STATUS_OPEN",
+        "labels": ["mine"],
+    }));
+    let (tracker, fake) = skift(fake).await;
+    let named = Resolving::Named("1".parse().unwrap());
+    let error = tracker
+        .resolve("run-2:0", &target("repo"), &named, "merged")
+        .await
+        .unwrap_err();
+    assert!(error.0.contains("no `almanac` label"), "{}", error.0);
+    assert!(patches(&fake).is_empty());
+}
+
+#[tokio::test]
+async fn a_name_that_is_not_a_number_is_refused_before_skift_is_called() {
+    let (tracker, fake) = skift(existing("repo")).await;
+    let named = Resolving::Named("main".parse().unwrap());
+    let error = tracker
+        .resolve("run-2:0", &target("repo"), &named, "merged")
+        .await
+        .unwrap_err();
+    assert!(error.0.contains("not a node number"), "{}", error.0);
+    assert!(fake.lock().unwrap().calls.is_empty());
 }
