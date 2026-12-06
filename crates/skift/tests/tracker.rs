@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Default)]
 struct Fake {
     projects: Vec<String>,
+    /// Created nodes, as the listing returns them.
     nodes: Vec<Value>,
     calls: Vec<(String, Value)>,
     /// Makes `ApplyPatch` fail with this status and body.
@@ -45,27 +46,22 @@ async fn rpc(
             refused(200, json!({"project": {"slug": request["slug"]}}))
         }
         "ListNodes" => {
-            let nodes: Vec<Value> = fake.nodes.iter().map(|n| n["node"].clone()).collect();
-            refused(200, json!({"nodes": nodes}))
-        }
-        "GetNode" => {
-            let reference = request["node"].as_str().unwrap();
-            let found = fake
+            let wanted = request["filter"]["labels"].as_array().unwrap().clone();
+            let nodes: Vec<Value> = fake
                 .nodes
                 .iter()
-                .find(|n| n["node"]["reference"] == reference);
-            refused(200, found.cloned().unwrap())
+                .filter(|n| n["labels"] == json!(wanted))
+                .cloned()
+                .collect();
+            refused(200, json!({"nodes": nodes}))
         }
         "ApplyPatch" => {
             if let Some((status, body)) = fake.break_patch.clone() {
                 return refused(status, body);
             }
-            let ops = request["ops"].as_array().unwrap();
-            let mut node = ops[0]["createNode"].clone();
+            let mut node = request["ops"][0]["createNode"].clone();
             node["reference"] = json!(format!("{project}#{}", fake.nodes.len() + 1));
-            let artifact = ops[1]["attachArtifact"]["artifact"].clone();
-            fake.nodes
-                .push(json!({"node": node, "artifacts": [artifact]}));
+            fake.nodes.push(node.clone());
             refused(200, json!({"nodes": [node]}))
         }
         _ => refused(404, json!({"code": "unimplemented"})),
@@ -115,7 +111,7 @@ fn called(fake: &Shared, wanted: &str) -> usize {
 }
 
 #[tokio::test]
-async fn a_finding_becomes_a_labelled_task_with_its_key_attached() {
+async fn a_finding_becomes_a_task_labelled_with_its_key() {
     let (tracker, fake) = skift(existing("repo")).await;
     let body = Untrusted::new("details".to_string());
     tracker
@@ -128,13 +124,13 @@ async fn a_finding_becomes_a_labelled_task_with_its_key_attached() {
     let node = &patch["ops"][0]["createNode"];
     assert_eq!(node["kind"], "task");
     assert_eq!(node["title"], "Fix it");
-    assert_eq!(node["labels"], json!(["almanac"]));
+    assert_eq!(
+        node["labels"],
+        json!(["almanac", "almanac-key:c5c2e8f4a0c5f1e0"])
+    );
     assert!(node["body"].as_str().unwrap().contains("details"));
     assert!(node.get("assigneeKind").is_none());
-    let attach = &patch["ops"][1]["attachArtifact"];
-    assert_eq!(attach["node"], node["alias"]);
-    let metadata = &attach["artifact"]["metadata"];
-    assert_eq!(*metadata, json!({"source": "almanac", "key": "run-1:0"}));
+    assert_eq!(patch["ops"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -171,6 +167,14 @@ async fn a_second_delivery_with_the_same_key_creates_nothing() {
         .await
         .unwrap();
     assert_eq!(patches(&fake).len(), 2);
+    assert_eq!(called(&fake, "GetNode"), 0);
+    let fake = fake.lock().unwrap();
+    let (_, list) = fake.calls.iter().find(|(m, _)| m == "ListNodes").unwrap();
+    assert_eq!(list["filter"]["projects"], json!(["repo"]));
+    assert_eq!(
+        list["filter"]["labels"],
+        json!(["almanac", "almanac-key:c5c2e8f4a0c5f1e0"])
+    );
 }
 
 #[tokio::test]
@@ -192,18 +196,34 @@ async fn a_missing_project_is_created_first() {
 }
 
 #[tokio::test]
-async fn a_dotted_target_is_the_first_segment_and_an_area_label() {
+async fn a_dotted_target_is_its_own_lowercased_project() {
     let (tracker, fake) = skift(Fake::default()).await;
     let body = Untrusted::new("details".to_string());
     tracker
         .file("run-1:0", &target("Brineworks.agent"), "Fix it", &body)
         .await
         .unwrap();
-    assert_eq!(fake.lock().unwrap().projects, ["brineworks"]);
+    assert_eq!(fake.lock().unwrap().projects, ["brineworks.agent"]);
     let patch = &patches(&fake)[0];
-    assert_eq!(patch["project"], "brineworks");
-    let labels = &patch["ops"][0]["createNode"]["labels"];
-    assert_eq!(*labels, json!(["almanac", "area:Brineworks.agent"]));
+    assert_eq!(patch["project"], "brineworks.agent");
+    let labels = patch["ops"][0]["createNode"]["labels"].as_array().unwrap();
+    assert!(
+        labels
+            .iter()
+            .all(|l| !l.as_str().unwrap().starts_with("area:"))
+    );
+}
+
+#[tokio::test]
+async fn a_target_that_cannot_be_a_slug_is_refused_before_skift_is_called() {
+    let (tracker, fake) = skift(Fake::default()).await;
+    let body = Untrusted::new("details".to_string());
+    let error = tracker
+        .file("run-1:0", &target("owner/repo"), "Fix it", &body)
+        .await
+        .unwrap_err();
+    assert!(error.0.contains("slug"), "{}", error.0);
+    assert!(fake.lock().unwrap().calls.is_empty());
 }
 
 #[tokio::test]

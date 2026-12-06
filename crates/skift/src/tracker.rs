@@ -6,39 +6,42 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const LABEL: &str = "almanac";
-const SOURCE: &str = "almanac";
-const KEY_ARTIFACT: &str = "almanac-key";
-const PAGE: u32 = 100;
+const KEY_LABEL: &str = "almanac-key";
 /// The longest slug skift accepts.
 const LONGEST_SLUG: usize = 100;
 
-/// Skift has no field for an external key yet, so each node carries its key in an artifact and a
-/// retry looks for it first. Skift also dedupes on the request id, which covers an identical
-/// retry. The key search is `already_filed`, the one place to change when skift grows a key.
+/// Skift has no field for an external key yet, so each node carries its key as the label
+/// `almanac-key:<h>` and a retry looks for it first. Skift also dedupes on the request id, which
+/// covers an identical retry. The label search is `already_filed`, the one place to change when
+/// skift grows a key (steading-ai/skift#180).
 pub struct SkiftTracker {
     client: Connect,
 }
 
-/// Where a target goes: the skift project, and the full name when it was dotted.
-#[derive(Debug, PartialEq, Eq)]
-struct Place {
-    slug: String,
-    area: Option<String>,
+/// Skift's slug rule (`is_slug`): 1 to 100 characters, none of them `/`, `#` or whitespace.
+fn is_slug(text: &str) -> bool {
+    (1..=LONGEST_SLUG).contains(&text.len())
+        && !text.contains(|c: char| c == '/' || c == '#' || c.is_whitespace())
 }
 
-/// The first dotted segment is the project, lowercased and with `/` folded to `-` as skift
-/// requires. The whole name is kept as the `area:` label.
-fn place(target: &Slug) -> Result<Place, StepError> {
-    let name = target.to_string();
-    let first = name.split('.').next().unwrap_or_default();
-    let slug = first.to_lowercase().replace('/', "-");
-    if slug.is_empty() || slug.len() > LONGEST_SLUG {
-        return Err(StepError(
-            "the target does not start with a project name skift can use".into(),
-        ));
+/// The whole target, lowercased, is the skift project.
+fn project(target: &Slug) -> Result<String, StepError> {
+    let name = target.to_string().to_lowercase();
+    if is_slug(&name) {
+        Ok(name)
+    } else {
+        Err(StepError(format!(
+            "the target `{name}` is not a skift project slug: 1 to {LONGEST_SLUG} characters, \
+             none of `/`, `#` or whitespace"
+        )))
     }
-    let area = name.contains('.').then(|| format!("area:{name}"));
-    Ok(Place { slug, area })
+}
+
+/// The label a node carries for its delivery key: the first 16 lowercase hex characters of the
+/// SHA-256 of the key's UTF-8 bytes. An importer computes the same label.
+fn key_label(key: &str) -> String {
+    let digest = hex::encode(Sha256::digest(key.as_bytes()));
+    format!("{KEY_LABEL}:{}", &digest[..16])
 }
 
 /// Shows tainted text as inert code, so nothing in it reads as an instruction to an agent that
@@ -104,34 +107,19 @@ impl SkiftTracker {
         }
     }
 
-    /// Whether a node in `slug` already carries `key`. Skift's node listing leaves artifacts out,
-    /// so each of almanac's nodes is read for them.
+    /// Whether a node in `slug` already carries the label for `key`, in any status. Skift's node
+    /// listing leaves artifacts out, so the key travels as a label. This is the one function to
+    /// swap when skift grows an external key.
     async fn already_filed(&self, slug: &str, key: &str) -> Result<bool, StepError> {
-        let mut token = String::new();
-        loop {
-            let list = json!({
-                "filter": {"projects": [slug], "labels": [LABEL]},
-                "pageSize": PAGE,
-                "pageToken": token,
-                "view": "VIEW_REFS",
-            });
-            let page = self.call("listing nodes", "ListNodes", list).await?;
-            for node in page["nodes"].as_array().into_iter().flatten() {
-                let reference = node["reference"].as_str().unwrap_or_default();
-                let read = json!({"project": slug, "node": reference});
-                let found = self.call("reading a node", "GetNode", read).await?;
-                if carries(&found, key) {
-                    return Ok(true);
-                }
-            }
-            token = page["nextPageToken"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            if token.is_empty() {
-                return Ok(false);
-            }
-        }
+        let list = json!({
+            "filter": {"projects": [slug], "labels": [LABEL, key_label(key)]},
+            "pageSize": 1,
+            "view": "VIEW_REFS",
+        });
+        let page = self.call("listing nodes", "ListNodes", list).await?;
+        Ok(page["nodes"]
+            .as_array()
+            .is_some_and(|nodes| !nodes.is_empty()))
     }
 
     async fn create(
@@ -142,14 +130,13 @@ impl SkiftTracker {
         body: String,
         gate: bool,
     ) -> Result<(), StepError> {
-        let Place { slug, area } = place(target)?;
+        let slug = project(target)?;
         self.ensure_project(&slug).await?;
         if self.already_filed(&slug, key).await? {
             return Ok(());
         }
-        let labels: Vec<String> = [LABEL.to_string()].into_iter().chain(area).collect();
+        let labels = [LABEL.to_string(), key_label(key)];
         let mut node = json!({
-            "alias": "filed",
             "kind": "task",
             "title": title,
             "body": body,
@@ -158,33 +145,15 @@ impl SkiftTracker {
         if gate {
             node["assigneeKind"] = json!("ASSIGNEE_KIND_USER");
         }
-        let artifact = json!({
-            "name": KEY_ARTIFACT,
-            "description": "The delivery key almanac filed this node under.",
-            "parts": [{"text": {"text": key, "mediaType": "text/plain"}}],
-            "metadata": {"source": SOURCE, "key": key},
-        });
         let patch = json!({
             "requestId": request_id(key, title, &body),
             "project": slug,
-            "ops": [
-                {"createNode": node},
-                {"attachArtifact": {"node": "filed", "artifact": artifact}},
-            ],
+            "ops": [{"createNode": node}],
         });
         self.call("filing the node", "ApplyPatch", patch)
             .await
             .map(drop)
     }
-}
-
-/// Whether a `GetNode` reply has an almanac artifact for `key`.
-fn carries(node: &Value, key: &str) -> bool {
-    let artifacts = node["artifacts"].as_array();
-    artifacts.is_some_and(|all| {
-        all.iter()
-            .any(|a| a["metadata"]["source"] == SOURCE && a["metadata"]["key"] == key)
-    })
 }
 
 impl Tracker for SkiftTracker {
@@ -225,22 +194,28 @@ mod tests {
     }
 
     #[test]
-    fn a_dotted_target_is_a_project_and_an_area() {
-        let place = place(&slug("Brineworks.agent")).unwrap();
-        assert_eq!(place.slug, "brineworks");
-        assert_eq!(place.area.as_deref(), Some("area:Brineworks.agent"));
+    fn a_dotted_target_is_its_own_lowercased_project() {
+        assert_eq!(
+            project(&slug("Brineworks.agent")).unwrap(),
+            "brineworks.agent"
+        );
     }
 
     #[test]
-    fn a_plain_target_has_no_area() {
-        let place = place(&slug("owner/repo")).unwrap();
-        assert_eq!(place.slug, "owner-repo");
-        assert_eq!(place.area, None);
+    fn a_target_that_cannot_be_a_slug_is_refused() {
+        let error = project(&slug("owner/repo")).unwrap_err();
+        assert!(
+            error.0.contains("owner/repo") && error.0.contains("`/`"),
+            "{}",
+            error.0
+        );
+        assert!(project(&slug(&"a".repeat(101))).is_err());
     }
 
     #[test]
-    fn a_target_with_no_project_name_is_refused() {
-        assert!(place(&slug(".agent")).is_err());
+    fn a_key_label_is_16_hex_of_the_sha256() {
+        // sha256("abc") = ba7816bf8f01cfea414140de5dae2223...
+        assert_eq!(key_label("abc"), "almanac-key:ba7816bf8f01cfea");
     }
 
     #[test]
