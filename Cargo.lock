@@ -3112,6 +3112,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "skift"
+version = "0.0.0"
+dependencies = [
+ "almanac",
+ "axum",
+ "hex",
+ "reqwest",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"

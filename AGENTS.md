@@ -21,6 +21,7 @@ crates/claude/        a Harness on the Claude Code CLI, its sandbox tools, and a
 crates/registry/      publish times and package diffs, read as data
 crates/advisory/      vulnerability advisories, and checking an update against one
 crates/github/        event types generated from specs/github, and GitHub providers
+crates/skift/         a Tracker that files work and questions as skift nodes, over Connect JSON
 crates/simforge/      a local GitHub for tests: HTTP API, scenarios, signed webhooks, failure injection
 crates/definitions/   sample workflows and the runtime's behaviour tests
 crates/fails/         trybuild compile-fail cases; these prove the safety rules
