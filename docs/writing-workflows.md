@@ -122,7 +122,7 @@ pub fn all(_config: &Config) -> Providers {
 }
 ```
 
-`cargo run -- check` confirms it. Without the token it stops with `almanac::provider::missing`, naming what is absent. To ask a person, also provide a `dyn Tracker`, such as `github::tracker::GithubIssues`.
+`cargo run -- check` confirms it. Without the token it stops with `almanac::provider::missing`, naming what is absent. To ask a person, also provide a `dyn Tracker`, such as `github::tracker::GithubIssues`, or `skift::SkiftTracker`, which files nodes in a [skift](https://github.com/steading-ai/skift) graph. Give `SkiftTracker::new` skift's unix socket path or its `http(s)` URL. A target such as `project.area` files in the project `project` with the label `area:project.area`, and the project is created if skift has none.
 
 ## Test it
 
