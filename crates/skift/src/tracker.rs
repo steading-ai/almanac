@@ -7,7 +7,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const LABEL: &str = "almanac";
+/// How a request names the open status.
 const OPEN: &str = "STATUS_OPEN";
+/// How a reply names it: skift answers with the short lowercase enum name.
+const OPEN_REPLY: &str = "open";
 const KEY_LABEL: &str = "almanac-key";
 /// The longest slug skift accepts.
 const LONGEST_SLUG: usize = 100;
@@ -217,7 +220,7 @@ impl SkiftTracker {
         node: &Value,
         evidence: &str,
     ) -> Result<(), StepError> {
-        if node["status"].as_str() != Some(OPEN) {
+        if node["status"].as_str() != Some(OPEN_REPLY) {
             return Ok(());
         }
         // Proto JSON writes an int64 as a string.
