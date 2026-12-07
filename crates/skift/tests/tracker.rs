@@ -71,7 +71,7 @@ async fn rpc(
                 let number = complete["node"].as_str().unwrap().trim_start_matches('#');
                 let node = fake.nodes.iter_mut().find(|n| n["number"] == json!(number));
                 let node = node.expect("completing a node the fake holds");
-                node["status"] = json!("STATUS_DONE");
+                node["status"] = json!("done");
                 node["result"] = complete["result"].clone();
                 return refused(200, json!({"nodes": [node.clone()]}));
             }
@@ -79,7 +79,7 @@ async fn rpc(
             let number = (fake.nodes.len() + 1).to_string();
             node["reference"] = json!(format!("{project}#{number}"));
             node["number"] = json!(number);
-            node["status"] = json!("STATUS_OPEN");
+            node["status"] = json!("open");
             fake.nodes.push(node.clone());
             refused(200, json!({"nodes": [node]}))
         }
@@ -95,7 +95,12 @@ fn matches(node: &Value, filter: &Value) -> bool {
     let any = filter["anyLabels"]
         .as_array()
         .is_none_or(|labels| labels.iter().any(has));
-    let status = filter["status"].is_null() || filter["status"] == node["status"];
+    // A request names a status as `STATUS_OPEN`; skift's replies say `open`.
+    let status = filter["status"].is_null()
+        || filter["status"]
+            .as_str()
+            .map(|s| s.trim_start_matches("STATUS_").to_lowercase())
+            == node["status"].as_str().map(str::to_string);
     all && any && status
 }
 
@@ -354,8 +359,8 @@ async fn resolving_filed_work_completes_only_that_node_with_the_evidence() {
             .unwrap()
             .starts_with("almanac-")
     );
-    assert_eq!(status(&fake, 1), "STATUS_DONE");
-    assert_eq!(status(&fake, 2), "STATUS_OPEN");
+    assert_eq!(status(&fake, 1), "done");
+    assert_eq!(status(&fake, 2), "open");
 }
 
 #[tokio::test]
@@ -389,7 +394,7 @@ async fn a_named_node_almanac_filed_is_completed() {
         .resolve("run-2:0", &target("repo"), &named, "merged")
         .await
         .unwrap();
-    assert_eq!(status(&fake, 1), "STATUS_DONE");
+    assert_eq!(status(&fake, 1), "done");
 }
 
 #[tokio::test]
@@ -397,7 +402,7 @@ async fn a_named_node_almanac_did_not_file_is_refused() {
     let mut fake = existing("repo");
     fake.nodes.push(json!({
         "number": "1",
-        "status": "STATUS_OPEN",
+        "status": "open",
         "labels": ["mine"],
     }));
     let (tracker, fake) = skift(fake).await;
