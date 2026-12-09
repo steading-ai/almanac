@@ -4,12 +4,14 @@ Almanac keeps your repositories maintained. When a Renovate pull request breaks 
 
 It is a Rust library for writing small, self-contained programs like that one, called almanacs. Behaviour is code you can test, and a model is called only where judgment or repair is needed.
 
+Almanac is a component of [Steading](https://stead.ing/), a suite of software where you start with what you need and swap pieces out. Its role in the suite is to watch the world and get eventful things into [skift](https://github.com/steading-ai/skift), where other components do the agentic work. The [wiki's almanac page](https://github.com/steading-ai/wiki/blob/main/pages/almanac.md) has that role and where Almanac is going.
+
 > [!NOTE]
-> Early. `almanacs/renovate` runs live on its author's repositories, and there are no releases yet. You build from a clone. It works with GitHub and Claude today.
+> Early. This first iteration, in Rust, is built and in use, and there are no releases yet. You build from a clone. It works with GitHub and Claude today. It duplicates parts of the Steading suite instead of integrating with them, and will be rewritten in Go against the other components.
 
 ## What it does
 
-`@types/node` 26 broke a build in [`ivy/thicket#159`](https://github.com/ivy/thicket/pull/159). Nobody was going to look at it. Almanac waited for the release to be a few days old, held the pull request, and had an agent fix one line in a sandbox with no network:
+`@types/node` 26 broke a build in [`steading-ai/thicket#159`](https://github.com/steading-ai/thicket/pull/159). Nobody was going to look at it. Almanac waited for the release to be a few days old, held the pull request, and had an agent fix one line in a sandbox with no network:
 
 ```diff
 -      body: new Blob([bytes]),
@@ -92,6 +94,12 @@ The function gathers facts, and `policy` decides from them. A workflow can only 
 **Work on Almanac**
 
 [AGENTS.md](AGENTS.md) is the repository guide, and `make check` is the gate. It needs Podman and the `claude` CLI, and calls no model: the CLI runs against a local stub. [Requirements](docs/prd.md), [what proves each one](docs/coverage.md), the [roadmap](docs/roadmap.md), and [decisions](docs/adrs/) are maintainer documents.
+
+Before spending tokens on a change, start with an issue or a discussion on [Discord](https://discord.gg/BjCu2vHgX4). [Contributing](https://github.com/steading-ai/wiki/blob/main/pages/contributing.md) says how to send work, and [governance](https://github.com/steading-ai/wiki/blob/main/pages/governance.md) how it gets merged.
+
+## Security
+
+Report a vulnerability privately, as [contributing](https://github.com/steading-ai/wiki/blob/main/pages/contributing.md#security) describes.
 
 ## License
 

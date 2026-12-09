@@ -7,6 +7,7 @@
 - Almanac is a Rust library and CLI for building almanacs: self-contained binaries of event-driven workflows, deterministic up to the point of inference.
 - The goal is a ready-to-run almanac that gets every Renovate pull request across the operator's repositories into a mergeable state. Success is defined in `docs/prd.md` under "Done when".
 - Everything must work locally against fakes and a simulated forge. No live service, model, or network is needed to build or test.
+- Almanac is a [Steading](https://stead.ing/) component. The [Steading wiki](https://github.com/steading-ai/wiki) owns suite-level facts: Almanac's role, status, and direction are on its [almanac page](https://github.com/steading-ai/wiki/blob/main/pages/almanac.md), and contributing, governance, and the tech stack on their own pages. Where this repository's docs disagree with the wiki on those, the wiki is right.
 
 ## Repo map
 
@@ -53,8 +54,8 @@ renovate.json5        Renovate config: updates the workflows' actions and action
 
 This repository is public, and everything pushed to it stays public.
 
-- Commit small, coherent changes to `main` with conventional commit messages, and push to `origin` once the gate passes. There are no pull requests.
-- Never publish anything that identifies the operator's infrastructure or private work: hostnames, network names, home-directory paths, private repository names, or unreleased project names.
+- Commit small, coherent changes with conventional commit messages, and open a pull request against `main` once the gate passes. Any maintainer in the steading-ai organization can merge: see [governance](https://github.com/steading-ai/wiki/blob/main/pages/governance.md#merging).
+- Never publish anything that identifies anyone's infrastructure or private work: hostnames, network names, home-directory paths, private repository names, or unreleased project names.
 - Fixtures are synthetic or come from public repositories. Reports, patches, and anything else derived from a private repository go in the gitignored `private/` directory.
 - `tools/check-public.sh` runs before every push. Never bypass it. It only catches what it knows about, so read what you are about to publish.
 - If something private is pushed, stop and report it. Do not try to rewrite public history.

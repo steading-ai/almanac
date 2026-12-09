@@ -2,11 +2,11 @@
 
 ## Status
 
-Proposed, pending review on [ivy/almanac#6](https://github.com/ivy/almanac/issues/6).
+Proposed, pending review on [steading-ai/almanac#6](https://github.com/steading-ai/almanac/issues/6).
 
 ## Context
 
-Work a workflow files stays open until a person notices it is done. Two workflows have hit this. A backlog reconciler sees a merged pull request that says `Closes <task>`, and a host check files work when a check fails and later sees the check pass again. Both have evidence code can check, and both leave an entry open that a person then closes by hand. The effect module said nothing in it closes, and principle 8 refuses an effect one workflow finds convenient, so this records the principle that covers it ([ivy/almanac#6](https://github.com/ivy/almanac/issues/6)).
+Work a workflow files stays open until a person notices it is done. Two workflows have hit this. A backlog reconciler sees a merged pull request that says `Closes <task>`, and a host check files work when a check fails and later sees the check pass again. Both have evidence code can check, and both leave an entry open that a person then closes by hand. The effect module said nothing in it closes, and principle 8 refuses an effect one workflow finds convenient, so this records the principle that covers it ([steading-ai/almanac#6](https://github.com/steading-ai/almanac/issues/6)).
 
 ## Decision
 

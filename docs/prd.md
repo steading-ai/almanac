@@ -14,7 +14,7 @@ Renovate proposes updates and merges them. Almanac repairs what is broken and va
 
 ### Fleet coverage
 
-- **R-47** The almanac covers every non-archived repository owned by `ivy` with an open Renovate pull request, discovered at run time rather than listed by hand. Renovate pull requests are those authored by `ivy-s-renovate-bot[bot]`.
+- **R-47** The almanac covers every non-archived repository owned by the account named in `ALMANAC_OWNER` with an open Renovate pull request, discovered at run time rather than listed by hand. Renovate pull requests are those authored by the login in `ALMANAC_RENOVATE_AUTHOR`.
 - **R-48** Every open Renovate pull request ends each scan with exactly one state: `mergeable`, `in-progress`, `waiting` (with what for), `needs-person` (with why), or `blocked-by-config` (with the setting to change).
 - **R-49** `report` prints that state for every pull request, grouped by repository, as text or JSON. A repository whose Renovate configuration cannot automerge is reported, and its pull requests still count as mergeable when they meet the definition above.
 - **R-50** A pull request with a merge conflict is not repaired by an agent while Renovate can rebase it. A conflict on a branch carrying an Almanac patch waits for that rebase too: it discards the patch, and a build that fails again is repaired again.
@@ -90,7 +90,7 @@ Validates a Renovate security pull request and gets its build passing.
 - **R-38** Generated enums tolerate unknown values.
 - **R-39** A source with no spec uses a hand-written `observed!` type and `Payload`, which cannot produce a bare `String`.
 - **R-40** Providers are traits, supplied once in `providers.rs` and checked at startup. Harnesses and classifiers are swappable.
-- **R-41** A `Tracker` provider receives `File`, `Ask`, and `Resolve` effects. A `Resolve` closes an entry the tracker names, or what its workflow filed under a key, and attaches its evidence. v0 ships a GitHub tracker and a local fake. An `Ask` about a pull request comments on it, mentioning and assigning the person named by `ALMANAC_ASK`, or the owner. An `Ask` about no pull request files an issue that does the same.
+- **R-41** A `Tracker` provider receives `File`, `Ask`, and `Resolve` effects. A `Resolve` closes an entry the tracker names, or what its workflow filed under a key, and attaches its evidence. v0 ships a GitHub tracker, a [skift](https://github.com/steading-ai/skift) tracker, and a local fake. An `Ask` about a pull request comments on it, mentioning and assigning the person named by `ALMANAC_ASK`, or the owner. An `Ask` about no pull request files an issue that does the same.
 
 ### Operating
 
@@ -120,7 +120,7 @@ Validates a Renovate security pull request and gets its build passing.
 
 ## Out of scope for v0
 
-Integration with an external tracker or worker, Dependabot, advisory-driven blast-radius scanning, an IDS, a web console, a Daytona sandbox implementation, and multi-host deployment. [roadmap.md](roadmap.md) says where each belongs.
+Integration with an external worker, Dependabot, advisory-driven blast-radius scanning, an IDS, a web console, a Daytona sandbox implementation, and multi-host deployment. [roadmap.md](roadmap.md) says where each belongs.
 
 ## Done when
 
