@@ -1,6 +1,6 @@
 # One broken pull request, start to finish
 
-This is a real repair from Almanac's first live run, on [`ivy/thicket#159`](https://github.com/ivy/thicket/pull/159).
+This is a real repair from Almanac's first live run, on [`steading-ai/thicket#159`](https://github.com/steading-ai/thicket/pull/159).
 
 ## Before
 

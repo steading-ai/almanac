@@ -8,8 +8,8 @@ summary: >-
   in a sandbox with no network, checks the patch with plain code, and pushes the fix to the pull
   request. The repairs so far have cost tens of cents each. The merge stays with Renovate and the
   repository's own rules. When almanac cannot help, it says why and asks a person on the pull
-  request. It is early: it runs on its author's repositories, there are no releases, and it is
-  built from a clone.
+  request. It is early: this first iteration, in Rust, is built and in use, there are no releases,
+  and it is built from a clone.
 fit: >-
   Almanac suits one person or a small team with a lot of repositories on GitHub, where Renovate
   opens the dependency updates. It repairs Renovate pull requests only. Seeing what it would do
@@ -159,8 +159,8 @@ instead: >-
   Built to keep one operator's repositories *maintained*. It repairs what an update breaks, asks a
   person when it can't, and leaves the merge to Renovate and the repository's own rules.
 
-# No `pairs`: almanac sends nothing to another Steading project. Filing what it finds into a
-# tracker is milestone M4 in docs/roadmap.md.
+# No `pairs`: almanacs/renovate sends nothing to another Steading project. The library's
+# skift::SkiftTracker files work and questions in skift for a workflow that is given one.
 
 docs:
   order:

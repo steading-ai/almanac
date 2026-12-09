@@ -8,7 +8,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.88"
 license = "ISC"
-repository = "https://github.com/ivy/almanac"
+repository = "https://github.com/steading-ai/almanac"
 publish = false
 
 [workspace.dependencies]

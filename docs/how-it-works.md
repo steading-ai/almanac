@@ -36,7 +36,7 @@ Spending is limited at several levels, so a misbehaving outside world cannot run
 - A cap of $6 and a token budget on each agent session.
 - Chains of events are stopped at a depth of three, so Almanac's own actions cannot feed each other.
 
-In practice a repair is far below the cap. On `ivy/thicket`, repairs cost between $0.11 and $0.31 each, in six to nine turns and about two minutes, on Claude Sonnet.
+In practice a repair is far below the cap. On `steading-ai/thicket`, repairs cost between $0.11 and $0.31 each, in six to nine turns and about two minutes, on Claude Sonnet.
 
 ## What it needs
 
