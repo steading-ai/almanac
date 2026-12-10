@@ -1,6 +1,7 @@
 //! `File` and `Ask` as skift nodes. A finding is a task in the target's project. A question is the
 //! same with `assignee_kind` USER, which makes it a gate that agents cannot claim. `Resolve`
-//! completes the nodes, with the evidence as their result.
+//! completes the nodes, with the evidence as their result. A node whose body quotes `Untrusted`
+//! text carries the label `untrusted-input`, so a worker can refuse it at claim time.
 use crate::client::Connect;
 use almanac::prelude::*;
 use serde_json::{Value, json};
@@ -12,6 +13,8 @@ const OPEN: &str = "STATUS_OPEN";
 /// How a reply names it: skift answers with the short lowercase enum name.
 const OPEN_REPLY: &str = "open";
 const KEY_LABEL: &str = "almanac-key";
+/// Marks a node whose body quotes text an attacker could have written.
+const UNTRUSTED_LABEL: &str = "untrusted-input";
 /// The longest slug skift accepts.
 const LONGEST_SLUG: usize = 100;
 
@@ -127,12 +130,15 @@ impl SkiftTracker {
             .is_some_and(|nodes| !nodes.is_empty()))
     }
 
+    /// Files `untrusted` fenced under `preface`, and labels the node `untrusted-input` when the
+    /// fence quotes anything.
     async fn create(
         &self,
         key: &str,
         target: &Slug,
         title: &str,
-        body: String,
+        preface: Option<String>,
+        untrusted: &Untrusted<String>,
         gate: bool,
     ) -> Result<(), StepError> {
         let slug = project(target)?;
@@ -140,7 +146,16 @@ impl SkiftTracker {
         if self.already_filed(&slug, key).await? {
             return Ok(());
         }
-        let labels = [LABEL.to_string(), key_label(key)];
+        let shown = quoted(untrusted)?;
+        let mut labels = vec![LABEL.to_string(), key_label(key)];
+        if !shown.is_empty() {
+            labels.push(UNTRUSTED_LABEL.to_string());
+        }
+        let body = match preface {
+            Some(preface) if !shown.is_empty() => format!("{preface}\n\n{shown}"),
+            Some(preface) => preface,
+            None => shown,
+        };
         let mut node = json!({
             "kind": "task",
             "title": title,
@@ -257,7 +272,7 @@ impl Tracker for SkiftTracker {
         title: &'a str,
         body: &'a Untrusted<String>,
     ) -> BoxFuture<'a, Result<(), StepError>> {
-        Box::pin(async move { self.create(key, target, title, quoted(body)?, false).await })
+        Box::pin(async move { self.create(key, target, title, None, body, false).await })
     }
 
     fn ask<'a>(
@@ -269,11 +284,9 @@ impl Tracker for SkiftTracker {
         body: &'a Untrusted<String>,
     ) -> BoxFuture<'a, Result<(), StepError>> {
         Box::pin(async move {
-            let text = match pull {
-                Some(pull) => format!("About pull request #{pull}.\n\n{}", quoted(body)?),
-                None => quoted(body)?,
-            };
-            self.create(key, target, question, text, true).await
+            let preface = pull.map(|pull| format!("About pull request #{pull}."));
+            self.create(key, target, question, preface, body, true)
+                .await
         })
     }
 
