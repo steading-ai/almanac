@@ -152,7 +152,8 @@ impl SkiftTracker {
             labels.push(UNTRUSTED_LABEL.to_string());
         }
         let body = match preface {
-            Some(preface) => format!("{preface}\n\n{shown}"),
+            Some(preface) if !shown.is_empty() => format!("{preface}\n\n{shown}"),
+            Some(preface) => preface,
             None => shown,
         };
         let mut node = json!({
