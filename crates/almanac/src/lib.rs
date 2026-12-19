@@ -16,6 +16,7 @@ pub mod providers;
 pub mod runtime;
 pub mod store;
 pub mod taint;
+pub mod tasks;
 pub mod testing;
 pub mod wire;
 pub mod workflow;
@@ -37,6 +38,7 @@ pub mod prelude {
     pub use crate::patch::{Change, Checked, DEFAULT_POLICY, Patch, PatchPolicy, Rejection};
     pub use crate::providers::Providers;
     pub use crate::taint::{Clean, Finite, Invalid, Observed, Sha, Slug, Title, Untrusted};
+    pub use crate::tasks::{TaskRequest, TaskTicket, TaskTickets};
     pub use crate::wire::{Event, FromRest, Malformed, Payload};
     pub use crate::workflow::{Registered, Scanned, Scanner, Subject, Workflow};
     pub use crate::{clean, observed, output, title};

@@ -7,6 +7,7 @@ use crate::effect::{AttestState, EffectKind, Forge, Mode};
 use crate::providers::Providers;
 use crate::store::{Store, StoreError};
 use crate::taint::{Clean, Invalid, Observed, Sha, Slug, Untrusted};
+use crate::tasks::{TaskRequest, TaskTicket, TaskTickets};
 use crate::wire::Malformed;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::HashMap;
@@ -146,18 +147,101 @@ impl Cx {
             .ok_or_else(|| StepError(format!("no harness for agent `{agent}`")))
     }
 
+    /// Persist the exact task before starting an agent. A configured provider is fail-closed:
+    /// its failure or changed instructions prevent inference. Dry runs never write tickets.
+    /// Receipts are recorded separately from model output so a crash between them can resume.
+    async fn prepare_task(
+        &self,
+        agent: &'static str,
+        occurrence: usize,
+        prompt: &str,
+        input: &serde_json::Value,
+    ) -> Result<(), StepError> {
+        let Some(provider) = self.providers.get::<dyn TaskTickets>() else {
+            return Ok(());
+        };
+        if self.mode != Mode::Live {
+            return Ok(());
+        }
+        let name = format!("task-ticket:{agent}");
+        // JSON avoids ambiguous separators in run or agent names.
+        let idempotency_key = serde_json::to_string(&(&self.run_id, agent, occurrence))?;
+        let request = TaskRequest {
+            workflow: self.slot.0.clone(),
+            run_id: self.run_id.clone(),
+            agent: agent.into(),
+            occurrence,
+            idempotency_key,
+            prompt: prompt.into(),
+            input: input.clone(),
+        };
+        let recorded = self.store.recorded(&self.run_id, &name, occurrence).await?;
+        let ticket: Untrusted<TaskTicket> = match recorded.as_ref() {
+            Some(value) => serde_json::from_value(value.clone()).map_err(|_| {
+                StepError(
+                    "ALM-TASK-RECEIPT: the recorded task receipt is invalid; the agent was not started; restore the receipt from the run log before retrying".into(),
+                )
+            })?,
+            None => provider.create(&request).await?,
+        };
+        let content = ticket.inner();
+        if content.id.is_empty()
+            || content.prompt != request.prompt
+            || content.input != request.input
+        {
+            return Err(StepError(
+                "ALM-TASK-CONTENT: task ticket does not match the requested instructions or input; the agent was not started; restore the original ticket content and retry".into(),
+            ));
+        }
+        if recorded.is_none() {
+            self.store
+                .record(
+                    &self.run_id,
+                    &name,
+                    occurrence,
+                    serde_json::to_value(&ticket)?,
+                )
+                .await?;
+        }
+        Ok(())
+    }
+
+    fn next_occurrence(&self, name: &'static str) -> usize {
+        let mut counts = self.counts.lock().unwrap();
+        let n = counts.entry(name).or_default();
+        *n += 1;
+        *n
+    }
+
     /// Keyed by name and occurrence, so a branch in one place cannot shift another's result.
     pub(crate) async fn record<T: Record>(
         &self,
         name: &'static str,
         work: impl Future<Output = Result<T, StepError>> + Send,
     ) -> Result<T, StepError> {
-        let occurrence = {
-            let mut counts = self.counts.lock().unwrap();
-            let n = counts.entry(name).or_default();
-            *n += 1;
-            *n
-        };
+        self.record_at(name, self.next_occurrence(name), work).await
+    }
+
+    /// The receipt and answer share one occurrence, including when preparation fails.
+    /// Validate the receipt even when the model answer is already recorded.
+    pub(crate) async fn record_agent<T: Record>(
+        &self,
+        name: &'static str,
+        prompt: &str,
+        input: &serde_json::Value,
+        work: impl Future<Output = Result<T, StepError>> + Send,
+    ) -> Result<T, StepError> {
+        let occurrence = self.next_occurrence(name);
+        self.prepare_task(name, occurrence, prompt, input).await?;
+        self.record_at(name, occurrence, work).await
+    }
+
+    async fn record_at<T: Record>(
+        &self,
+        name: &'static str,
+        occurrence: usize,
+        work: impl Future<Output = Result<T, StepError>> + Send,
+    ) -> Result<T, StepError> {
         if let Some(value) = self.store.recorded(&self.run_id, name, occurrence).await? {
             return Ok(serde_json::from_value(value)?);
         }

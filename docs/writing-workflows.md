@@ -132,6 +132,31 @@ Test `policy` as a plain function, as in the tutorial. To test the whole workflo
 
 Declare the prompt and the agent, then call it from `gather`. A prompt is a Markdown file in `prompts/`, checked against its struct at compile time. `almanacs/renovate/src/workflows/build_failures.rs` is the complete example, including the sandbox a `Fixer` needs, and `almanacs/renovate/src/providers.rs` shows how to build the harness.
 
+## Record agent tasks before inference
+
+Task tickets are optional. Add a `skift` path dependency alongside `almanac`, then register `dyn TaskTickets` in your binary's provider assembly:
+
+```rust
+use almanac::prelude::*;
+use skift::SkiftTickets;
+use std::sync::Arc;
+
+pub fn with_tickets(providers: Providers, address: &str) -> Result<Providers, StepError> {
+    let tickets = SkiftTickets::new(address, "example-almanac")?;
+    Ok(providers.provide::<dyn TaskTickets>(Arc::new(tickets)))
+}
+```
+
+Pass Skift's Unix socket path or service-origin HTTP URL as `address`. The namespace separates applications, and each workflow gets its own project. Keep this connection in the host process. Do not mount its socket or pass tracker credentials to an agent sandbox.
+
+In live mode, `Cx` asks the provider to persist the exact rendered prompt and serialized input before each declared agent invocation. Skift returns an `Untrusted<TaskTicket>` read back from storage. `Cx` checks that the receipt matches the request before recording the tagged receipt separately from the model answer. Missing IDs, changed content, or provider errors stop the agent. The harness receives the original prompt and input, not instructions returned by Skift.
+
+A retry uses the same run, agent, and occurrence key. Providers must return the same ticket even if a write succeeds but its response is lost. A replay validates the recorded receipt without calling Skift. If the model answer is also recorded, the replay reuses it. A failed model call leaves its receipt available for the retry. Keep the provider registered when resuming ticketed runs.
+
+Task input retains its serialized `Untrusted` tags. Skift tickets always carry `untrusted-input`, so workers that cannot handle hostile content can refuse them. A ticket records intended inference. It does not approve a patch, complete tracker work, or change an agent's capabilities. The cooldown proof for `Fixer::repair` still applies. `Cx::screen` classifiers are not ticketed.
+
+Dry runs skip ticket writes and retain the existing harness behaviour. Without `dyn TaskTickets`, agent calls work as before. You can implement the trait with another durable backend. The provider must persist and read back the task, preserve its content, and deduplicate its idempotency key.
+
 ## Catch up on missed events
 
 Webhooks can be lost, so a workflow that must not miss anything declares `scan = ...`, a `#[scan]` function that lists current subjects and returns the workflow's own event type. A stable delivery ID makes scanning twice harmless.

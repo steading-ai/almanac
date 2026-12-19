@@ -166,11 +166,13 @@ impl<P: Profile, T: Template> Bound<'_, P, T> {
         let harness = self.cx.harness_of(name)?;
         let prompt = prompt.render();
         let input = serde_json::to_value(input).map_err(StepError::from)?;
-        let call = async move {
-            let value = harness.run(&Pass::new(), &prompt, P::GRANT, input).await?;
+        let call = async {
+            let value = harness
+                .run(&Pass::new(), &prompt, P::GRANT, input.clone())
+                .await?;
             Ok(serde_json::from_value(value)?)
         };
-        Ok(self.cx.record(name, call).await?)
+        Ok(self.cx.record_agent(name, &prompt, &input, call).await?)
     }
 }
 
