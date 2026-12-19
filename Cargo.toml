@@ -13,6 +13,7 @@ publish = false
 
 [workspace.dependencies]
 advisory = { path = "crates/advisory" }
+agent-sandbox = { path = "crates/agent-sandbox" }
 almanac = { path = "crates/almanac" }
 almanac-macros = { path = "crates/macros" }
 broker = { path = "crates/broker" }
