@@ -50,6 +50,21 @@ pub struct Verb {
     pub run: VerbFn,
 }
 
+/// An almanac's CLI definition. Constructing it does not call `workflows` or `setup`.
+pub struct Application {
+    pub name: &'static str,
+    pub workflows: fn() -> Vec<Box<dyn Registered>>,
+    pub setup: fn(&Config) -> Providers,
+    pub verbs: &'static [Verb],
+}
+
+impl Application {
+    /// Run the shared CLI with this definition and the process arguments and environment.
+    pub fn run(self) -> ExitCode {
+        main_with(self.name, self.workflows, self.setup, self.verbs)
+    }
+}
+
 pub fn main(name: &'static str, workflows: Workflows, setup: Setup) -> ExitCode {
     main_with(name, workflows, setup, &[])
 }

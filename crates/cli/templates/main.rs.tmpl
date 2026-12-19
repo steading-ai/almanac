@@ -1,5 +1,11 @@
 use @MODULE@::{providers, workflows};
 
 fn main() -> std::process::ExitCode {
-    almanac::main("@NAME@", workflows::all, providers::all)
+    almanac::Application {
+        name: "@NAME@",
+        workflows: workflows::all,
+        setup: providers::all,
+        verbs: &[],
+    }
+    .run()
 }
