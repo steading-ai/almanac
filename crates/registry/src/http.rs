@@ -117,6 +117,27 @@ impl HttpRegistry {
         Ok(bytes.to_vec())
     }
 
+    /// Renovate can display a numeric version without the release tag's `v` prefix.
+    /// Only a missing exact tag permits the alternate lookup, never an undated release.
+    async fn github_release(&self, name: &str, version: &str) -> Result<Option<Value>, StepError> {
+        let url = format!(
+            "{}/repos/{name}/releases/tags/{version}",
+            self.endpoints.github
+        );
+        let found = self.json(&url).await?;
+        if found.is_some()
+            || !version.starts_with(|c: char| c.is_ascii_digit())
+            || version.contains('/')
+        {
+            return Ok(found);
+        }
+        self.json(&format!(
+            "{}/repos/{name}/releases/tags/v{version}",
+            self.endpoints.github
+        ))
+        .await
+    }
+
     async fn published_at(&self, p: &Package) -> Result<Published, StepError> {
         let e = &self.endpoints;
         let (name, version) = (p.name.to_string(), p.version.to_string());
@@ -138,10 +159,10 @@ impl HttpRegistry {
                 format!("{}/{}/@v/{version}.info", e.go, go_escaped(&name)),
                 |v, _| timestamp(&v["Time"]),
             ),
-            Ecosystem::GithubRelease => (
-                format!("{}/repos/{name}/releases/tags/{version}", e.github),
-                |v, _| timestamp(&v["published_at"]),
-            ),
+            Ecosystem::GithubRelease => {
+                let found = self.github_release(&name, &version).await?;
+                return Ok(found.map_or(Published::Unknown, |v| timestamp(&v["published_at"])));
+            }
             Ecosystem::Docker => {
                 let path = if name.contains('/') {
                     name.clone()
@@ -181,8 +202,10 @@ impl HttpRegistry {
             }
             Ecosystem::Go => format!("{}/{}/@v/{version}.zip", e.go, go_escaped(&name)),
             Ecosystem::GithubRelease => {
-                let index = format!("{}/repos/{name}/releases/tags/{version}", e.github);
-                let found = self.json(&index).await?.ok_or_else(unknown)?;
+                let found = self
+                    .github_release(&name, &version)
+                    .await?
+                    .ok_or_else(unknown)?;
                 let url = found["tarball_url"].as_str().ok_or_else(unknown)?;
                 url.to_string()
             }

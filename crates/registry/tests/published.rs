@@ -144,3 +144,75 @@ fn a_name_cannot_walk_out_of_a_registry_path() {
     assert!(bad("a/../b"));
     assert!(bad("./a"));
 }
+
+#[tokio::test]
+async fn github_numeric_versions_try_v_only_when_the_exact_tag_is_missing() {
+    for (status, expected, requests) in [(404, true, 2), (200, false, 1), (503, false, 1)] {
+        let server = MockServer::start().await;
+        Mock::given(path("/repos/example/tool/releases/tags/1.2.3"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(serde_json::json!({})))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(path("/repos/example/tool/releases/tags/v1.2.3"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "published_at": "2026-11-04T19:10:58Z"
+            })))
+            .expect(if expected { 1 } else { 0 })
+            .mount(&server)
+            .await;
+        let registry = HttpRegistry::new(Endpoints {
+            github: server.uri(),
+            ..Endpoints::default()
+        });
+        let p = package(Ecosystem::GithubRelease, "example/tool", "1.2.3");
+        let found = registry.published(&p).await;
+        match status {
+            404 => assert_eq!(
+                found.unwrap(),
+                Published::At(datetime!(2026-11-04 19:10:58 UTC))
+            ),
+            200 => assert_eq!(found.unwrap(), Published::Unknown),
+            _ => assert!(found.is_err()),
+        }
+        assert_eq!(server.received_requests().await.unwrap().len(), requests);
+    }
+}
+
+#[tokio::test]
+async fn a_missing_github_release_only_tries_an_alternate_for_numeric_versions() {
+    for (version, requests) in [("1.2.3", 2), ("v1.2.3", 1), ("latest", 1), ("1.2.3/rc", 1)] {
+        let (server, registry) = serving("/never", "github-checkout.json").await;
+        let p = package(Ecosystem::GithubRelease, "example/tool", version);
+        assert_eq!(registry.published(&p).await.unwrap(), Published::Unknown);
+        assert_eq!(server.received_requests().await.unwrap().len(), requests);
+    }
+}
+
+#[tokio::test]
+async fn github_numeric_versions_fetch_the_prefixed_releases_artifact() {
+    let server = MockServer::start().await;
+    Mock::given(path("/repos/example/tool/releases/tags/1.2.3"))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/repos/example/tool/releases/tags/v1.2.3"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "tarball_url": format!("{}/source.tar.gz", server.uri())
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/source.tar.gz"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"source archive".to_vec()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let registry = HttpRegistry::new(Endpoints {
+        github: server.uri(),
+        ..Endpoints::default()
+    });
+    let p = package(Ecosystem::GithubRelease, "example/tool", "1.2.3");
+    assert_eq!(registry.artifact(&p).await.unwrap(), b"source archive");
+}
