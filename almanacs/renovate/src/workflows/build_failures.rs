@@ -6,6 +6,7 @@ use crate::fleet::{
 };
 use crate::update::{Ages, PullText, update_of};
 use almanac::prelude::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use github::client::GithubClient;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -67,7 +68,7 @@ pub struct FixerInput {
 
 /// Where a run ended up. `policy` turns this into effects.
 pub enum Facts {
-    /// Nothing to do: the pull request is gone, conflicted, or not failing.
+    /// Nothing to do: the pull request is gone, running, or not failing.
     Nothing,
     Cooling,
     /// Nothing dates this update, so its cooldown can never pass.
@@ -95,6 +96,7 @@ pub enum Facts {
         head: Sha,
         patch: Untrusted<Patch>,
         updated: Untrusted<Vec<(String, String)>>,
+        integration: Option<Box<Integration>>,
     },
 }
 
@@ -299,11 +301,14 @@ pub async fn build_failures(cx: &Cx, event: &BuildChanged) -> Result<Facts, Halt
     let pull = cx
         .observe("pull", read_pull(&client, &target.author, event))
         .await?;
-    if !pull.found || pull.conflicted || pull.running {
+    if !pull.found || pull.running {
         return Ok(Facts::Nothing);
     }
     let (repo, head) = (event.repo.clone(), pull.head.clone());
     if !pull.failed {
+        if pull.conflicted {
+            return Ok(Facts::Nothing);
+        }
         return Ok(match pull.repair_passed {
             true => Facts::Passed { repo, head },
             false => Facts::Nothing,
@@ -334,20 +339,47 @@ pub async fn build_failures(cx: &Cx, event: &BuildChanged) -> Result<Facts, Halt
             });
         }
     };
+    let integration = if pull.conflicted {
+        Some(Box::new(
+            cx.observe(
+                "base_integration",
+                super::base_integration::prepare(&client, &repo, pull.number, &head),
+            )
+            .await?,
+        ))
+    } else {
+        None
+    };
     cx.hold(TRUST_CONTEXT, &repo, &head).await?;
-    let logs = cx.observe("logs", read_logs(&client, &repo, &head)).await?;
     let updated = cx
         .observe("updated", read_updated(&client, &repo, pull.number))
         .await?;
-    let input = FixerInput {
-        logs: logs.text,
-        checkout: Checkout {
-            repo: repo.clone(),
-            sha: head.clone(),
-        },
+    let patch = if let Some(prepared) = &integration {
+        Untrusted::new(prepared.path.to_string())
+            .zip(&prepared.expected)
+            .map(|(path, expected)| Patch {
+                changes: vec![Change::Write {
+                    path: path.clone(),
+                    content: STANDARD.encode(expected.as_bytes()),
+                    executable: false,
+                }],
+                diff: String::new(),
+                answer: Value::Null,
+                usage: Value::Null,
+            })
+    } else {
+        let logs = cx.observe("logs", read_logs(&client, &repo, &head)).await?;
+        let input = FixerInput {
+            logs: logs.text,
+            checkout: Checkout {
+                repo: repo.clone(),
+                sha: head.clone(),
+            },
+        };
+        cx.agent(FIXER)
+            .repair(FixerPrompt { repo: repo.clone() }, &input, &cooled)
+            .await?
     };
-    let prompt = FixerPrompt { repo: repo.clone() };
-    let patch = cx.agent(FIXER).repair(prompt, &input, &cooled).await?;
     Ok(Facts::Repaired {
         repo,
         number: pull.number,
@@ -355,6 +387,7 @@ pub async fn build_failures(cx: &Cx, event: &BuildChanged) -> Result<Facts, Halt
         head,
         patch,
         updated: updated.lines,
+        integration: integration.map(|prepared| Box::new(prepared.integration())),
     })
 }
 
@@ -430,7 +463,11 @@ pub fn policy(facts: &Facts) -> Vec<Effect> {
             head,
             patch,
             updated,
-        } => match DEFAULT_POLICY.check(patch, head) {
+            integration,
+        } => match integration.as_ref().map_or_else(
+            || DEFAULT_POLICY.check(patch, head),
+            |integration| DEFAULT_POLICY.check_integration(patch, head, integration),
+        ) {
             Ok(_) if patch.zip(updated).narrow(undoes_the_update) => stop_and_ask(
                 repo,
                 *number,

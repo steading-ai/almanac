@@ -2,6 +2,7 @@
 pub mod client;
 mod events;
 pub mod forge;
+pub mod integration;
 pub mod tracker;
 
 pub use events::*;

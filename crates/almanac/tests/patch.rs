@@ -239,3 +239,77 @@ fn a_patch_deleting_a_file_keeps_none_of_it() {
     };
     assert!(!patch.keeps("package.json", "\"tar\": \"7.0.0\""));
 }
+
+fn integration() -> Integration {
+    Integration {
+        head: sha(),
+        base: "b".repeat(40).parse().unwrap(),
+        target_ref: "main".parse().unwrap(),
+        tree: "c".repeat(40).parse().unwrap(),
+        conflict_paths: vec!["src/main.rs".to_string()],
+    }
+}
+
+#[test]
+fn integration_bounds_the_delta_and_remembers_both_tips() {
+    let integration = integration();
+    let checked = DEFAULT_POLICY
+        .check_integration(&patch(vec![write("src/main.rs")]), &sha(), &integration)
+        .unwrap();
+    assert_eq!(checked.integration(), Some(&integration));
+    assert!(
+        DEFAULT_POLICY
+            .check(&patch(vec![write("src/main.rs")]), &sha())
+            .unwrap()
+            .integration()
+            .is_none()
+    );
+    for changes in [
+        vec![write("other.rs")],
+        vec![delete("src/main.rs")],
+        vec![write("src/main.rs"), write("other.rs")],
+    ] {
+        assert_eq!(
+            DEFAULT_POLICY
+                .check_integration(&patch(changes), &sha(), &integration)
+                .unwrap_err(),
+            Rejection::OutsideConflict
+        );
+    }
+    let other = "d".repeat(40).parse().unwrap();
+    assert_eq!(
+        DEFAULT_POLICY
+            .check_integration(&patch(vec![write("src/main.rs")]), &other, &integration)
+            .unwrap_err(),
+        Rejection::IntegrationHead
+    );
+}
+
+#[test]
+fn integration_cannot_leave_conflict_markers_or_bypass_normal_policy() {
+    let integration = integration();
+    for marker in ["<<<<<<< HEAD", "||||||| base", "=======", ">>>>>>> base"] {
+        let mut change = write("src/main.rs");
+        if let Change::Write { content, .. } = &mut change {
+            *content = STANDARD.encode(format!("text\n{marker}\ntext"));
+        }
+        assert_eq!(
+            DEFAULT_POLICY
+                .check_integration(&patch(vec![change]), &sha(), &integration)
+                .unwrap_err(),
+            Rejection::ConflictMarkers
+        );
+    }
+    let mut integration = integration;
+    integration.conflict_paths = vec![".github/workflows/ci.yml".into()];
+    assert_eq!(
+        DEFAULT_POLICY
+            .check_integration(
+                &patch(vec![write(".github/workflows/ci.yml")]),
+                &sha(),
+                &integration
+            )
+            .unwrap_err(),
+        Rejection::Denied
+    );
+}

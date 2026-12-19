@@ -17,7 +17,7 @@ Renovate proposes updates and merges them. Almanac repairs what is broken and va
 - **R-47** The almanac covers every non-archived repository owned by the account named in `ALMANAC_OWNER` with an open Renovate pull request, discovered at run time rather than listed by hand. Renovate pull requests are those authored by the login in `ALMANAC_RENOVATE_AUTHOR`.
 - **R-48** Every open Renovate pull request ends each scan with exactly one state: `mergeable`, `in-progress`, `waiting` (with what for), `needs-person` (with why), or `blocked-by-config` (with the setting to change).
 - **R-49** `report` prints that state for every pull request, grouped by repository, as text or JSON. A repository whose Renovate configuration cannot automerge is reported, and its pull requests still count as mergeable when they meet the definition above.
-- **R-50** A pull request with a merge conflict is not repaired by an agent while Renovate can rebase it. A conflict on a branch carrying an Almanac patch waits for that rebase too: it discards the patch, and a build that fails again is repaired again.
+- **R-50** A conflicted Renovate pull request with failed CI may integrate its target branch only after the cooldown, within the existing attempt cap, and only for the bounded one-file, one-line shape in [ADR 3](adrs/0003-bounded-base-integration.md). The resolution must retain the selected update and every unrelated target byte. Other conflicts remain for Renovate to rebase; a rebase discards an Almanac patch, and a build that fails again is repaired again.
 - **R-51** A repository with no CI reports no failures, so it is never repaired, and it is reported as having no checks.
 
 ### Workflow: build failures
@@ -27,10 +27,10 @@ Repairs a Renovate pull request whose CI failed, after the update's cooldown has
 - **R-1** It triggers when CI finishes red on a `renovate/` branch: `check_suite.completed` with conclusion `failure`, or a `status` event with state `failure` or `error`.
 - **R-2** No agent reads a pull request until the update has passed its cooldown. Almanac verifies this itself from the registry's publish time, using a minimum release age it declares. A `renovate/stability-days` status is not sufficient evidence.
 - **R-3** A cooldown that has not passed produces `Await`, and the condition is reconsidered later by a scan. An update with no publish time can never cool, so it asks a person once.
-- **R-4** A fix agent receives the failure logs and the checkout as tainted input and returns a patch. It does not push.
+- **R-4** A fix agent receives the failure logs and the checkout as tainted input and returns a patch. For a supported target-branch conflict, deterministic code constructs the exact bounded resolution from recorded O/H/B content without invoking an agent. Agents do not push.
 - **R-5** A patch must pass the patch policy (R-20), then Almanac pushes it to the pull request's branch. A patch that takes back what the update changed, outside a lockfile, is refused and asks a person, because green checks on the old version repair nothing.
 - **R-6** Attempts per key are capped. When the cap is reached the workflow asks a person.
-- **R-7** A patched pull request carries an `almanac/trust` status from the time the agent starts until checks finish, so Renovate cannot merge it midway. This workflow clears only a hold on its own repair, because a hold on anything else was placed on purpose.
+- **R-7** A patched pull request carries an `almanac/trust` status from before repair or integration starts until checks finish, so Renovate cannot merge it midway. This workflow clears only a hold on its own repair, because a hold on anything else was placed on purpose.
 
 ### Workflow: security fixes
 

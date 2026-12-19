@@ -2,6 +2,7 @@
 use crate::client::GithubClient;
 use almanac::diag::Error;
 use almanac::prelude::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
 /// The author of every commit Almanac makes. Renovate's `gitIgnoredAuthors` matches on this,
@@ -71,16 +72,115 @@ impl GithubForge {
             return Err(refused(push, "the pull request is not open"));
         }
         let head = pull["head"]["sha"].as_str().unwrap_or_default();
-        if head == push.base.to_string() {
-            return Ok(false);
+        if head != push.base.to_string() {
+            if self.committed_already(push, key, head).await? {
+                return Ok(true);
+            }
+            return Err(refused(
+                push,
+                "the branch moved after the patch was checked",
+            ));
         }
-        if self.committed_already(push, key, head).await? {
-            return Ok(true);
+        if let Some(integration) = &push.integration {
+            if integration.head != push.base
+                || pull["base"]["ref"] != json!(integration.target_ref.to_string())
+            {
+                return Err(refused(
+                    push,
+                    "the integration target moved after preparation",
+                ));
+            }
+            let target = self
+                .client
+                .get(&format!(
+                    "/repos/{}/git/ref/heads/{}",
+                    push.repo, integration.target_ref
+                ))
+                .await?;
+            if target["object"]["sha"] != json!(integration.base.to_string()) {
+                return Err(refused(
+                    push,
+                    "the integration target moved after preparation",
+                ));
+            }
         }
-        Err(refused(
-            push,
-            "the branch moved after the patch was checked",
-        ))
+        Ok(false)
+    }
+
+    /// Independently verify stored preparation metadata at the write boundary. This bounded
+    /// mode accepts one modified file, so starting from B cannot discard another H change.
+    async fn verify_integration(&self, push: &Push) -> Result<(), StepError> {
+        let Some(integration) = &push.integration else {
+            return Ok(());
+        };
+        DEFAULT_POLICY
+            .check_integration(&push.patch, &push.base, integration)
+            .map_err(|reason| refused(push, format!("integration patch refused: {reason:?}; no branch update was made; re-prepare the integration")))?;
+        if integration.conflict_paths.len() != 1 {
+            return Err(refused(push, "integration must resolve exactly one file").into());
+        }
+        let repo = push.repo.to_string();
+        let comparison = self
+            .client
+            .get(&format!(
+                "/repos/{repo}/compare/{}...{}",
+                integration.base, integration.head
+            ))
+            .await?;
+        let files = comparison["files"]
+            .as_array()
+            .ok_or_else(|| refused(push, "integration comparison has no files"))?;
+        if files.len() != 1
+            || files[0]["status"] != "modified"
+            || files[0]["filename"] != integration.conflict_paths[0]
+            || files[0].get("previous_filename").is_some()
+        {
+            return Err(refused(
+                push,
+                "integration comparison does not match its bounded scope",
+            )
+            .into());
+        }
+        let base = self
+            .client
+            .get(&format!("/repos/{repo}/git/commits/{}", integration.base))
+            .await?;
+        if base["tree"]["sha"] != json!(integration.tree.to_string()) {
+            return Err(refused(push, "integration tree is not the pinned base tree").into());
+        }
+        let ancestor: Sha = comparison["merge_base_commit"]["sha"]
+            .as_str()
+            .ok_or_else(|| refused(push, "integration has no merge base"))?
+            .parse()
+            .map_err(|_| refused(push, "integration has an invalid merge base"))?;
+        let path = &integration.conflict_paths[0];
+        let old = crate::integration::source_text(&self.client, &repo, &ancestor, path).await?;
+        let ours =
+            crate::integration::source_text(&self.client, &repo, &integration.head, path).await?;
+        let theirs =
+            crate::integration::source_text(&self.client, &repo, &integration.base, path).await?;
+        let expected = crate::integration::expected_resolution(&old, &ours, &theirs)?;
+        let patch = opened(&push.patch)?;
+        let Change::Write {
+            content,
+            executable: false,
+            ..
+        } = &patch.changes[0]
+        else {
+            return Err(refused(
+                push,
+                "integration resolution must remain a regular text file",
+            )
+            .into());
+        };
+        if STANDARD.decode(content).ok().as_deref() != Some(expected.as_bytes()) {
+            return Err(refused(
+                push,
+                "integration resolution changed unrelated base content",
+            )
+            .into());
+        }
+        Ok(())
     }
 
     async fn tree_entry(&self, repo: &str, change: &Change) -> Result<Value, StepError> {
@@ -111,6 +211,7 @@ impl GithubForge {
         if self.verify(push, key).await? {
             return Ok(());
         }
+        self.verify_integration(push).await?;
         let repo = push.repo.to_string();
         let patch = opened(&push.patch)?;
         let mut entries = vec![];
@@ -118,16 +219,25 @@ impl GithubForge {
             entries.push(self.tree_entry(&repo, change).await?);
         }
         let base = push.base.to_string();
-        let tree = json!({"base_tree": base, "tree": entries});
+        let base_tree = push
+            .integration
+            .as_ref()
+            .map(|i| i.tree.to_string())
+            .unwrap_or_else(|| base.clone());
+        let tree = json!({"base_tree": base_tree, "tree": entries});
         let tree = self
             .client
             .post(&format!("/repos/{repo}/git/trees"), &tree)
             .await?;
         let who = json!({"name": self.author.name, "email": self.author.email});
+        let parents = match &push.integration {
+            Some(integration) => vec![base, integration.base.to_string()],
+            None => vec![base],
+        };
         let commit = json!({
             "message": format!("{}\n\n{}", push.message, trailer(key)),
             "tree": tree["sha"],
-            "parents": [base],
+            "parents": parents,
             "author": who,
             "committer": who,
         });
@@ -143,7 +253,13 @@ impl GithubForge {
                 .post(&format!("/repos/{repo}/statuses/{sha}"), &status)
                 .await?;
         }
-        // Never forced: if the branch moved in the meantime, GitHub refuses this.
+        // Re-read both pinned tips before publishing an integration. Head-only pushes retain
+        // their existing non-forced update behavior.
+        if push.integration.is_some() && self.verify(push, key).await? {
+            return Ok(());
+        }
+        // Never force: preserve branch history. GitHub's ref update is not an atomic
+        // compare-and-swap on H and B; a race remains after the final tip recheck.
         let update = json!({"sha": commit["sha"], "force": false});
         let path = format!("/repos/{repo}/git/refs/heads/{}", push.branch);
         self.client.patch(&path, &update).await?;

@@ -34,7 +34,9 @@ pub mod prelude {
     pub use crate::effect::{
         AttestState, Effect, EffectKind, Forge, Item, Mode, Push, Resolving, Sweep, Tracker,
     };
-    pub use crate::patch::{Change, Checked, DEFAULT_POLICY, Patch, PatchPolicy, Rejection};
+    pub use crate::patch::{
+        Change, Checked, DEFAULT_POLICY, Integration, Patch, PatchPolicy, Rejection,
+    };
     pub use crate::providers::Providers;
     pub use crate::taint::{Clean, Finite, Invalid, Observed, Sha, Slug, Title, Untrusted};
     pub use crate::wire::{Event, FromRest, Malformed, Payload};

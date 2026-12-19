@@ -2,7 +2,7 @@
 //! request's own branch, and tracker work can be closed on evidence code checked. Nothing here
 //! merges or closes a pull request: the repository's rules do that.
 use crate::cx::StepError;
-use crate::patch::{Checked, Patch};
+use crate::patch::{Checked, Integration, Patch};
 use crate::taint::{Sha, Slug, Title, Untrusted};
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -141,6 +141,8 @@ pub enum Planned {
         message: String,
         hold: Option<String>,
         base: Sha,
+        #[serde(default)]
+        integration: Option<Box<Integration>>,
         patch: Untrusted<Patch>,
     },
     Resolve {
@@ -201,6 +203,7 @@ impl From<&Effect> for Planned {
                 message: message.to_string(),
                 hold: hold.map(str::to_string),
                 base: patch.base().clone(),
+                integration: patch.integration().cloned().map(Box::new),
                 patch: Untrusted::new(patch.patch().clone()),
             },
             Effect::Resolve {
@@ -268,6 +271,7 @@ pub struct Push {
     pub message: String,
     pub hold: Option<String>,
     pub base: Sha,
+    pub integration: Option<Box<Integration>>,
     pub patch: Untrusted<Patch>,
 }
 

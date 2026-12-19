@@ -51,13 +51,13 @@ Where each requirement in [prd.md](prd.md) is proved. `make check` runs every te
 | R-46 Scaffolding | `crates/cli/tests/scaffold.rs` |
 | R-47 Fleet discovery | `discovery_skips_archived_repositories_and_other_owners`, `an_app_finds_every_repository_past_the_first_page` |
 | R-48, R-49 One state per pull request | `almanacs/renovate/tests/fleet.rs` |
-| R-50 Conflicts | `a_conflict_waits_for_renovate_unless_the_branch_carries_a_patch` |
+| R-50 Conflicts | `a_conflict_waits_for_renovate_unless_the_branch_carries_a_patch`, `a_conflicted_update_inside_its_cooldown_reaches_no_agent`, `almanacs/renovate/tests/base_integration.rs`, `crates/github/tests/integration_push.rs` |
 | R-51 No CI | `a_repository_with_no_ci_is_reported_as_having_no_checks` |
 
 ## Not met
 
 - **R-14** has no single end-to-end test of a security pull request going red, being repaired, and passing. Each half is tested alone.
-- **R-50** covers the report only. A conflict on a patched branch files no question, so a person sees it only by reading the report.
+- **R-50** has a workflow test proving the deterministic bounded integration invokes no model, plus preparation and independent forge-boundary tests. The report continues to label conflicts as waiting for Renovate; it does not fetch O/H/B to predict integration eligibility. Unsupported conflict preparation stops with an actionable error and files no question.
 - **R-41** files issues through GitHub. A real delivery of one has not been exercised, because no App exists yet.
 - **Real webhook shapes** are spec-checked, not captured, for the same reason.
 - **Repair quality** is barely measured. One real session's output was kept, and its repair was correct. Five others were lost to a harness fault, since fixed, and were not rerun, so the rate on type and lint failures is unknown.

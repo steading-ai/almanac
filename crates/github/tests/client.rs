@@ -293,6 +293,7 @@ fn push_of(sim: &SimForge, number: u64, branch: &str) -> Push {
         message: "fix: repair the build".to_string(),
         hold: None,
         base: base.parse().unwrap(),
+        integration: None,
         patch: Untrusted::new(Patch {
             changes: vec![
                 Change::Write {

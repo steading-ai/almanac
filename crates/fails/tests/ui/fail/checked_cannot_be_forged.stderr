@@ -1,7 +1,9 @@
-error[E0451]: fields `patch` and `base` of struct `fails::Checked` are private
- --> tests/ui/fail/checked_cannot_be_forged.rs:3:58
+error: cannot construct `fails::Checked` with struct literal syntax due to private fields
+ --> tests/ui/fail/checked_cannot_be_forged.rs:3:48
   |
 3 | fn forge(patch: Patch, base: Sha) -> Checked { Checked { patch, base } }
-  |                                                          ^^^^^  ^^^^ private field
+  |                                                ^^^^^^^   -----  ---- private field
   |                                                          |
   |                                                          private field
+  |
+  = note: ...and other private field `integration` that was not provided

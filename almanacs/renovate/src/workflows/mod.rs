@@ -1,5 +1,6 @@
 use almanac::prelude::*;
 
+pub mod base_integration;
 pub mod build_failures;
 pub mod security_fixes;
 // almanac:modules

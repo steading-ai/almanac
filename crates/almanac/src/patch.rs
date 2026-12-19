@@ -1,7 +1,7 @@
 //! What a `Fixer` hands back, and the deterministic check that decides whether it may be pushed.
 //! A patch is a list of file changes, not diff text, so nothing parses hostile diff syntax, and a
 //! rename is a delete and a write, so both of its paths are checked.
-use crate::taint::{Sha, Untrusted};
+use crate::taint::{Sha, Slug, Untrusted};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 
@@ -47,7 +47,7 @@ pub struct Patch {
 
 crate::clean! {
     /// Why a patch was refused. It names a reason and not a path, because paths are hostile.
-    pub enum Rejection { Empty, UnsafePath, Denied, Link, Binary, TooManyFiles, TooLarge }
+    pub enum Rejection { Empty, UnsafePath, Denied, Link, Binary, TooManyFiles, TooLarge, IntegrationHead, OutsideConflict, ConflictMarkers }
 }
 
 /// Which paths a patch may not touch. Matching ignores case.
@@ -90,12 +90,24 @@ pub const DEFAULT_POLICY: PatchPolicy = PatchPolicy {
     max_bytes: 1024 * 1024,
 };
 
-/// A patch the policy accepted, for a known base commit. Only `PatchPolicy::check` makes one, and
-/// it cannot be deserialized, so stored or model-written data cannot pose as checked.
+/// Pinned, deterministic integration prepared by the repository provider, never by a model.
+/// `tree` preserves clean base changes; the patch may only resolve `conflict_paths`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Integration {
+    pub head: Sha,
+    pub base: Sha,
+    pub target_ref: Slug,
+    pub tree: Sha,
+    pub conflict_paths: Vec<String>,
+}
+
+/// A policy-accepted patch for a known head. Cannot be deserialized, so model-written data
+/// cannot pose as checked. Only the policy constructs this value.
 #[derive(Clone, Debug)]
 pub struct Checked {
     patch: Patch,
     base: Sha,
+    integration: Option<Box<Integration>>,
 }
 
 impl Checked {
@@ -105,6 +117,10 @@ impl Checked {
 
     pub fn base(&self) -> &Sha {
         &self.base
+    }
+
+    pub fn integration(&self) -> Option<&Integration> {
+        self.integration.as_deref()
     }
 }
 
@@ -202,6 +218,47 @@ impl PatchPolicy {
         Ok(Checked {
             patch: inner.clone(),
             base: base.clone(),
+            integration: None,
         })
+    }
+
+    /// Accept only a resolution delta over a provider-prepared, pinned integration tree.
+    pub fn check_integration(
+        &self,
+        patch: &Untrusted<Patch>,
+        head: &Sha,
+        integration: &Integration,
+    ) -> Result<Checked, Rejection> {
+        if &integration.head != head {
+            return Err(Rejection::IntegrationHead);
+        }
+        let mut checked = self.check(patch, head)?;
+        if integration.conflict_paths.len() != 1 || checked.patch.changes.len() != 1 {
+            return Err(Rejection::OutsideConflict);
+        }
+        for change in &checked.patch.changes {
+            if !matches!(change, Change::Write { .. }) {
+                return Err(Rejection::OutsideConflict);
+            }
+            if !integration
+                .conflict_paths
+                .iter()
+                .any(|path| path == change.path())
+            {
+                return Err(Rejection::OutsideConflict);
+            }
+            if let Change::Write { content, .. } = change {
+                let bytes = STANDARD.decode(content).map_err(|_| Rejection::Binary)?;
+                if String::from_utf8_lossy(&bytes).lines().any(|line| {
+                    ["<<<<<<<", "|||||||", "=======", ">>>>>>>"]
+                        .iter()
+                        .any(|marker| line.trim_start().starts_with(marker))
+                }) {
+                    return Err(Rejection::ConflictMarkers);
+                }
+            }
+        }
+        checked.integration = Some(Box::new(integration.clone()));
+        Ok(checked)
     }
 }

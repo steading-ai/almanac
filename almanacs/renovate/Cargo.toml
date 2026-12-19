@@ -11,6 +11,7 @@ publish = false
 unsafe_code = "forbid"
 
 [dependencies]
+base64 = "0.22"
 advisory = { path = "../../crates/advisory" }
 almanac = { path = "../../crates/almanac" }
 futures = "0.3"
@@ -30,7 +31,6 @@ path = "tests/e2e/main.rs"
 
 [dev-dependencies]
 axum = "0.8"
-base64 = "0.22"
 deliveries = { path = "../../crates/deliveries" }
 flate2 = "1"
 insta = { version = "1", features = ["json"] }

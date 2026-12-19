@@ -71,10 +71,22 @@ async fn world(published: Published, reply: Value) -> World {
 
 /// A world whose update changed these files, each with its diff.
 async fn world_updating(published: Published, reply: Value, diffs: &[(&str, &str)]) -> World {
+    world_with_conflict(published, reply, diffs, false).await
+}
+
+async fn world_with_conflict(
+    published: Published,
+    reply: Value,
+    diffs: &[(&str, &str)],
+    conflicted: bool,
+) -> World {
     let sim = SimForge::start().await;
     sim.add_repo(Repo::public(REPO));
     let mut pull = Pull::renovate(BRANCH, "Update tar");
     pull.body = Some(BODY.to_string());
+    if conflicted {
+        pull.mergeable_state = "dirty".into();
+    }
     for (file, diff) in diffs {
         pull.files.push((*file).to_string());
         pull.diffs.insert((*file).to_string(), (*diff).to_string());
@@ -216,6 +228,19 @@ async fn a_broken_update_inside_its_cooldown_reaches_no_agent_and_awaits() {
         vec![],
         "nothing is held for a run that does nothing"
     );
+}
+
+#[tokio::test]
+async fn a_conflicted_update_inside_its_cooldown_reaches_no_agent() {
+    let mut w = world_with_conflict(hours_old(10), patch_reply("src/main.rs"), &[], true).await;
+    w.suite_finishes("failure").await;
+    let outcomes = w.settle().await;
+    let Outcome::Ran { effects, .. } = &outcomes[0] else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(effects[0].kind(), EffectKind::Await);
+    assert_eq!(w.harness.calls(), 0);
+    assert_eq!(w.pushes(), 0);
 }
 
 #[tokio::test]
@@ -456,6 +481,7 @@ fn repaired(path: &str) -> Facts {
             usage: Default::default(),
         }),
         updated: Untrusted::new(vec![]),
+        integration: None,
     }
 }
 
@@ -473,6 +499,7 @@ fn a_person_asked_about_an_empty_repair_reads_what_the_agent_found() {
             usage: Default::default(),
         }),
         updated: Untrusted::new(vec![]),
+        integration: None,
     };
     let effects = policy(&facts);
     let asked = effects.iter().find_map(|effect| match effect {

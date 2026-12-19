@@ -676,6 +676,7 @@ impl Runtime {
                 message,
                 hold,
                 base,
+                integration,
                 patch,
             } => {
                 let push = Push {
@@ -685,6 +686,7 @@ impl Runtime {
                     message: message.clone(),
                     hold: hold.clone(),
                     base: base.clone(),
+                    integration: integration.clone(),
                     patch: patch.clone(),
                 };
                 self.provider::<dyn Forge>("Forge")?.push(key, &push).await
