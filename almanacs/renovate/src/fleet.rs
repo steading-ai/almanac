@@ -409,7 +409,28 @@ pub async fn report(
     owner: &str,
     author: &str,
 ) -> Result<Report, Error> {
+    report_scoped(client, ages, owner, author, None).await
+}
+
+async fn report_scoped(
+    client: &GithubClient,
+    ages: &dyn Ages,
+    owner: &str,
+    author: &str,
+    repos: Option<&[Slug]>,
+) -> Result<Report, Error> {
     let repositories = client.repositories(owner).await?;
+    let repositories: Vec<_> = repositories
+        .into_iter()
+        .filter(|repository| {
+            repos.is_none_or(|allowed| {
+                repository["full_name"]
+                    .as_str()
+                    .and_then(|name| name.parse::<Slug>().ok())
+                    .is_some_and(|repo| allowed.contains(&repo))
+            })
+        })
+        .collect();
     let mut out = Report {
         repositories_scanned: repositories.len(),
         ..Report::default()
@@ -512,7 +533,7 @@ pub async fn scanned_repositories(
     scanner.narrow(visible)
 }
 
-fn report_verb<'a>(_args: &'a [String], _config: &'a Config) -> BoxFuture<'a, Result<Said, Error>> {
+fn report_verb<'a>(_args: &'a [String], config: &'a Config) -> BoxFuture<'a, Result<Said, Error>> {
     Box::pin(async move {
         let owner = required(
             "ALMANAC_OWNER",
@@ -527,7 +548,7 @@ fn report_verb<'a>(_args: &'a [String], _config: &'a Config) -> BoxFuture<'a, Re
         })?;
         let registry = HttpRegistry::new(registry_endpoints());
         let ages = RegistryAges(Arc::new(registry));
-        let found = report(&client, &ages, &owner, &author).await?;
+        let found = report_scoped(&client, &ages, &owner, &author, config.repos.as_deref()).await?;
         Ok(Said {
             human: render(&found),
             json: json!(found),
@@ -539,3 +560,53 @@ pub const VERBS: &[Verb] = &[Verb {
     name: "report",
     run: report_verb,
 }];
+#[cfg(test)]
+mod repository_scope_tests {
+    use super::*;
+    struct NoAges;
+    impl Ages for NoAges {
+        fn newest<'a>(
+            &'a self,
+            _: &'a Untrusted<crate::update::Update>,
+        ) -> BoxFuture<'a, Result<Published, StepError>> {
+            Box::pin(async { Ok(Published::Unknown) })
+        }
+    }
+    #[tokio::test]
+    async fn scoped_report_never_requests_other_repository_pulls() {
+        let sim = simforge::SimForge::start().await;
+        sim.add_repo(simforge::Repo::public("example/allowed"));
+        sim.add_repo(simforge::Repo::public("example/other"));
+        let client =
+            GithubClient::new(sim.base_url(), github::client::Auth::Token("t".into())).read_only();
+        assert_eq!(
+            report(&client, &NoAges, "example", simforge::RENOVATE)
+                .await
+                .unwrap()
+                .repositories_scanned,
+            2
+        );
+        sim.fail_requests(
+            "/repos/example/other/pulls",
+            &[simforge::Failure::ServerError(403)],
+        );
+        let found = report_scoped(
+            &client,
+            &NoAges,
+            "example",
+            simforge::RENOVATE,
+            Some(&["example/allowed".parse().unwrap()]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(found.repositories_scanned, 1);
+        // The injected failure is still pending: scoped reporting never touched that endpoint.
+        assert!(
+            client
+                .pulls_by("example/other", simforge::RENOVATE)
+                .await
+                .is_err()
+        );
+        assert!(sim.writes().is_empty());
+    }
+}

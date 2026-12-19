@@ -11,5 +11,5 @@ almanac::config::unknown_key
    · ────┬───
    ·     ╰── Almanac does not read this
    ╰────
-  help: config can only tighten limits: the keys are listen, max_chain_depth, runs_per_hour_cap,
-        overall_runs_per_hour_cap, concurrency, and scan_interval_minutes
+  help: config can only tighten limits: the keys are listen, repos, max_chain_depth,
+        runs_per_hour_cap, overall_runs_per_hour_cap, concurrency, and scan_interval_minutes

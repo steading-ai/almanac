@@ -273,6 +273,12 @@ pub struct Push {
 
 /// Where work and questions go. `key` is stable across retries, so a repeat must change nothing.
 pub trait Tracker: Send + Sync {
+    /// The repository a target writes to, or None for a non-repository destination such as a
+    /// tracker project. The runtime checks this as well as the originating run's repository.
+    fn repository_target(&self, target: &Slug) -> Option<Slug> {
+        Some(target.clone())
+    }
+
     fn file<'a>(
         &'a self,
         key: &'a str,

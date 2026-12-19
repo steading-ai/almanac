@@ -46,10 +46,10 @@ Where each requirement in [prd.md](prd.md) is proved. `make check` runs every te
 | R-41 Tracker | `crates/github/tests/tracker.rs`, `crates/skift/tests/tracker.rs`, `a_resolve_closes_only_what_its_workflow_filed_under_that_key` |
 | R-42 Diagnostics | `crates/almanac/tests/diagnostics.rs`, `crates/almanac/src/diag.rs` |
 | R-43 Manifest | `the_manifest_names_the_prompt_file_and_its_variables`, `a_new_almanac_builds_tests_and_describes_itself` |
-| R-44 Config only tightens | `crates/almanac/tests/limits.rs`, `a_secret_in_config_points_at_its_line_and_says_where_it_belongs` |
+| R-44 Config only tightens | `crates/almanac/tests/limits.rs`, `a_secret_in_config_points_at_its_line_and_says_where_it_belongs`, `config_cannot_widen_a_scope_declared_by_the_binary` |
 | R-45 PostgreSQL state | `crates/almanac/tests/store_postgres.rs`, `workflows_on_postgres.rs` |
 | R-46 Scaffolding | `crates/cli/tests/scaffold.rs` |
-| R-47 Fleet discovery | `discovery_skips_archived_repositories_and_other_owners`, `an_app_finds_every_repository_past_the_first_page` |
+| R-47 Fleet discovery | `discovery_skips_archived_repositories_and_other_owners`, `an_app_finds_every_repository_past_the_first_page`, `crates/almanac/tests/repository_scope.rs`, `testing::conformance::excluded_repositories_stay_queued_without_spending_budget`, `repository_scope_limits_backfill_reads_before_events_are_found`, `scoped_report_never_requests_other_repository_pulls`, `crates/skift/tests/tracker.rs`: `scoped_delivery_preserves_skift_project_targets_and_checks_the_originating_repository`, `scoped_process_wide_alerts_can_still_target_a_skift_project` |
 | R-48, R-49 One state per pull request | `almanacs/renovate/tests/fleet.rs` |
 | R-50 Conflicts | `a_conflict_waits_for_renovate_unless_the_branch_carries_a_patch` |
 | R-51 No CI | `a_repository_with_no_ci_is_reported_as_having_no_checks` |

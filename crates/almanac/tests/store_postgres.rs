@@ -79,6 +79,7 @@ async fn a_nul_in_hostile_text_cannot_wedge_ingest_or_recording() {
     assert_eq!(admitted, Ok(Ingest::Queued));
     let request = ClaimRequest {
         budgets: BUDGET,
+        repos: None,
         overall: None,
         window: Duration::from_secs(3600),
         now: time::OffsetDateTime::now_utc(),

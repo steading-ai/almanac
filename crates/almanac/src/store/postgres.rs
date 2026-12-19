@@ -133,6 +133,9 @@ impl PostgresStore {
             .iter()
             .map(|b| b.workflow.to_string())
             .collect();
+        let repos = request
+            .repos
+            .map(|repos| repos.iter().map(ToString::to_string).collect::<Vec<_>>());
         let counts = sqlx::query!(
             r#"SELECT workflow, count(*) AS "started!" FROM runs
                WHERE almanac = $1 AND started_at > $2
@@ -145,6 +148,7 @@ impl PostgresStore {
         let waiting = sqlx::query!(
             r#"SELECT p.workflow, count(*) AS "held!" FROM pending p
                WHERE p.almanac = $1 AND p.workflow = ANY($2)
+                 AND ($3::text[] IS NULL OR p.payload #>> '{repository,full_name}' = ANY($3))
                  AND NOT EXISTS (
                    SELECT 1 FROM runs r
                    WHERE r.almanac = p.almanac AND r.workflow = p.workflow
@@ -158,6 +162,7 @@ impl PostgresStore {
                GROUP BY p.workflow"#,
             self.almanac,
             &workflows,
+            repos.as_deref(),
         )
         .fetch_all(&mut *tx)
         .await?;
@@ -204,6 +209,7 @@ impl PostgresStore {
              FROM pending p
              WHERE p.almanac = $1
                AND p.workflow = ANY($2)
+               AND ($3::text[] IS NULL OR p.payload #>> '{repository,full_name}' = ANY($3))
                AND NOT EXISTS (
                  SELECT 1 FROM runs r
                  WHERE r.almanac = p.almanac AND r.workflow = p.workflow
@@ -218,6 +224,7 @@ impl PostgresStore {
              LIMIT 1",
             self.almanac,
             &open,
+            repos.as_deref(),
         )
         .fetch_optional(&mut *tx)
         .await?;

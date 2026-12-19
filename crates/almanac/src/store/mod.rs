@@ -7,6 +7,7 @@ pub use memory::MemoryStore;
 pub use postgres::PostgresStore;
 
 use crate::runtime::{Ingest, Origin};
+use crate::taint::Slug;
 use crate::workflow::Subject;
 use futures::future::BoxFuture;
 use serde_json::Value;
@@ -74,10 +75,22 @@ pub struct Budget {
 #[derive(Clone, Copy, Debug)]
 pub struct ClaimRequest<'a> {
     pub budgets: &'a [Budget],
+    /// Only these repositories may start a run. Excluded work stays queued and costs no budget.
+    pub repos: Option<&'a [Slug]>,
     /// Runs all workflows together may start in a window.
     pub overall: Option<u32>,
     pub window: Duration,
     pub now: OffsetDateTime,
+}
+
+pub(crate) fn permits_payload(repos: Option<&[Slug]>, payload: &Value) -> bool {
+    repos.is_none_or(|repos| {
+        payload
+            .pointer("/repository/full_name")
+            .and_then(Value::as_str)
+            .and_then(|name| name.parse::<Slug>().ok())
+            .is_some_and(|repo| repos.contains(&repo))
+    })
 }
 
 #[derive(Debug, PartialEq)]

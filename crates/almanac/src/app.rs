@@ -230,7 +230,7 @@ fn why_nothing_ran(ingest: &Ingest, kind: &str) -> Option<String> {
             "no workflow is triggered by `{kind}`; `synth` lists each workflow's trigger"
         )),
         Ingest::Rejected => Some(format!(
-            "the file does not parse as `{kind}`; check it has every field the event declares"
+            "the file does not parse as `{kind}` or its repository is outside the configured scope; check the event fields and repos or ALMANAC_REPOS"
         )),
         Ingest::Ignored => Some("the workflow's `when` filter turned this event away".to_string()),
         Ingest::ChainStopped => Some(
@@ -271,9 +271,12 @@ fn run(
         print(format, said.human, said.json);
         return Ok(());
     }
-    let mut runtime = Runtime::new(workflows(), setup(&config))
-        .tightened(config.limits())
-        .in_mode(mode(dry_run));
+    let mut runtime = Runtime::new(
+        workflows(),
+        setup(&config).repositories(config.repos.clone()),
+    )
+    .tightened(config.limits())
+    .in_mode(mode(dry_run));
     // A manifest describes the binary, so it needs nothing set up.
     if verb.as_slice() == ["synth"] {
         let manifest = json!(runtime.manifest());

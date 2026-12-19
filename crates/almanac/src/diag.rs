@@ -21,6 +21,7 @@ pages! {
     "almanac::config::secret" => "almanac.config.secret",
     "almanac::config::env_value" => "almanac.config.env_value",
     "almanac::config::env_missing" => "almanac.config.env_missing",
+    "almanac::config::repos" => "almanac.config.repos",
     "almanac::usage" => "almanac.usage",
     "almanac::provider::missing" => "almanac.provider.missing",
     "almanac::store::failed" => "almanac.store.failed",
@@ -77,7 +78,7 @@ pub enum Error {
     #[diagnostic(
         code(almanac::config::unknown_key),
         help(
-            "config can only tighten limits: the keys are listen, max_chain_depth, runs_per_hour_cap, overall_runs_per_hour_cap, concurrency, and scan_interval_minutes"
+            "config can only tighten limits: the keys are listen, repos, max_chain_depth, runs_per_hour_cap, overall_runs_per_hour_cap, concurrency, and scan_interval_minutes"
         )
     )]
     UnknownKey {
@@ -109,6 +110,15 @@ pub enum Error {
         help("set {name} to a whole number, or unset it")
     )]
     EnvValue { name: String },
+
+    #[error("ALMANAC_REPOS must be a non-empty comma-separated list of owner/repo names")]
+    #[diagnostic(
+        code(almanac::config::repos),
+        help(
+            "set ALMANAC_REPOS to names such as example/api,example/web, or unset it to use the config file"
+        )
+    )]
+    RepositoryScope,
 
     #[error("{name} is not set")]
     #[diagnostic(
@@ -286,6 +296,7 @@ mod tests {
                 span: None,
             },
             Error::EnvValue { name: "n".into() },
+            Error::RepositoryScope,
             Error::EnvMissing {
                 name: "n".into(),
                 purpose: "p".into(),
@@ -335,6 +346,7 @@ mod tests {
                 | Error::UnknownKey { .. }
                 | Error::SecretInConfig { .. }
                 | Error::EnvValue { .. }
+                | Error::RepositoryScope
                 | Error::EnvMissing { .. }
                 | Error::Usage { .. }
                 | Error::MissingProviders { .. }

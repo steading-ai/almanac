@@ -155,6 +155,32 @@ async fn a_backfill_can_look_at_one_repository() {
 }
 
 #[tokio::test]
+async fn repository_scope_limits_backfill_reads_before_events_are_found() {
+    let sim = fleet(2).await;
+    sim.add_repo(Repo::public("owner/other"));
+    sim.add_pull("owner/other", Pull::renovate("renovate/x", "Update"));
+    sim.fail_requests(
+        "/repos/owner/other/pulls",
+        &[simforge::Failure::ServerError(403)],
+    );
+    let client = Arc::new(GithubClient::new(
+        sim.base_url(),
+        Auth::Token("t".to_string()),
+    ));
+    let rt = Runtime::new(
+        vec![Box::new(Watcher)],
+        Providers::new()
+            .repositories(Some(vec![REPO.parse().unwrap()]))
+            .provide(client.clone()),
+    );
+    let report = rt.backfill(None).await.unwrap();
+    assert_eq!((report.found, report.queued, report.rejected), (2, 2, 0));
+    assert_eq!(rt.drain().await.unwrap().len(), 2);
+    assert!(client.pulls_by("owner/other", RENOVATE).await.is_err());
+    assert!(sim.writes().is_empty());
+}
+
+#[tokio::test]
 async fn a_backfill_refuses_a_repository_it_cannot_see() {
     let sim = fleet(2).await;
     let rt = runtime(&sim, memory());

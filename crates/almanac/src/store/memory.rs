@@ -3,6 +3,7 @@ use super::{
     Admission, Claim, ClaimRequest, Entry, EntryStatus, Pending, Run, Store, Stored, Trace,
 };
 use crate::runtime::Ingest;
+use crate::taint::Slug;
 use crate::workflow::Subject;
 use futures::future::BoxFuture;
 use serde_json::Value;
@@ -64,10 +65,14 @@ impl State {
         !self.running.contains_key(slot) && !self.undelivered_on(slot)
     }
 
-    fn claimable(&self, workflow: &str) -> usize {
+    fn claimable(&self, workflow: &str, repos: Option<&[Slug]>) -> usize {
         self.pending
-            .keys()
-            .filter(|slot| slot.0 == workflow && self.is_free(slot))
+            .iter()
+            .filter(|(slot, waiting)| {
+                slot.0 == workflow
+                    && self.is_free(slot)
+                    && super::permits_payload(repos, &waiting.pending.payload)
+            })
             .count()
     }
 
@@ -133,7 +138,7 @@ impl MemoryStore {
         let held: usize = request
             .budgets
             .iter()
-            .map(|b| s.claimable(b.workflow))
+            .map(|b| s.claimable(b.workflow, request.repos))
             .sum();
         if let Some(limit) = request.overall
             && s.started_since(None, since) >= limit
@@ -152,7 +157,7 @@ impl MemoryStore {
                 open.push(budget.workflow);
                 continue;
             }
-            let held = s.claimable(budget.workflow);
+            let held = s.claimable(budget.workflow, request.repos);
             let scope = Some(budget.workflow.to_string());
             if held > 0 && s.report(scope.clone(), now, since) {
                 return Claim::Tripped {
@@ -164,7 +169,11 @@ impl MemoryStore {
         let next = s
             .pending
             .iter()
-            .filter(|(slot, _)| s.is_free(slot) && open.contains(&slot.0.as_str()))
+            .filter(|(slot, waiting)| {
+                s.is_free(slot)
+                    && open.contains(&slot.0.as_str())
+                    && super::permits_payload(request.repos, &waiting.pending.payload)
+            })
             .min_by_key(|(_, waiting)| (waiting.lane, waiting.seq))
             .map(|(slot, _)| slot.clone());
         let Some(slot) = next else {

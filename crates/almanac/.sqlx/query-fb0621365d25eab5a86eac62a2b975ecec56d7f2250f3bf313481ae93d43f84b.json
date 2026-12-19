@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.workflow, count(*) AS \"held!\" FROM pending p\n               WHERE p.almanac = $1 AND p.workflow = ANY($2)\n                 AND ($3::text[] IS NULL OR p.payload #>> '{repository,full_name}' = ANY($3))\n                 AND NOT EXISTS (\n                   SELECT 1 FROM runs r\n                   WHERE r.almanac = p.almanac AND r.workflow = p.workflow\n                     AND r.key = p.key AND r.status = 'running'\n                 )\n                 AND NOT EXISTS (\n                   SELECT 1 FROM outbox o JOIN runs r ON r.id = o.run_id\n                   WHERE o.status = 'pending' AND r.almanac = p.almanac\n                     AND r.workflow = p.workflow AND r.key = p.key\n                 )\n               GROUP BY p.workflow",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "workflow",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pending",
+            "name": "workflow"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "held!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "fb0621365d25eab5a86eac62a2b975ecec56d7f2250f3bf313481ae93d43f84b"
+}

@@ -265,6 +265,11 @@ impl Cx {
                 "this workflow may not Attest, so it cannot hold".to_string(),
             ));
         }
+        if !self.providers.permits(repo) {
+            return Err(StepError(
+                "hold target is outside the configured scope; check repos or ALMANAC_REPOS before retrying".to_string(),
+            ));
+        }
         let key = format!("{}:hold:{context}", self.run_id);
         let post = async {
             if self.mode == Mode::Live {

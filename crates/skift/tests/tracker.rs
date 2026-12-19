@@ -472,6 +472,159 @@ async fn a_named_node_almanac_did_not_file_is_refused() {
     assert!(patches(&fake).is_empty());
 }
 
+async fn pending_effects(
+    store: &Arc<almanac::store::MemoryStore>,
+    repo: &str,
+    effects: Vec<almanac::effect::Planned>,
+) {
+    use almanac::clock::{Clock, SystemClock};
+    use almanac::runtime::{BUDGET_WINDOW, Origin};
+    use almanac::store::{Admission, Budget, Claim, ClaimRequest, EntryStatus, Pending, Store};
+    store
+        .admit(
+            "test",
+            "old",
+            Admission::Queue(Pending {
+                workflow: "report".into(),
+                key: "finding".into(),
+                payload: json!({"repository": {"full_name": repo}}),
+                subjects: vec![],
+                origin: Origin::Webhook,
+                depth: 0,
+            }),
+        )
+        .await
+        .unwrap();
+    let budgets = [Budget {
+        workflow: "report",
+        limit: 100,
+    }];
+    let Claim::Run(run) = store
+        .claim(ClaimRequest {
+            budgets: &budgets,
+            repos: None,
+            overall: None,
+            window: BUDGET_WINDOW,
+            now: SystemClock.now(),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("expected a queued run")
+    };
+    store
+        .release(
+            &run.id,
+            &[],
+            effects
+                .into_iter()
+                .map(|effect| serde_json::to_value(effect).unwrap())
+                .collect(),
+            EntryStatus::Pending,
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn scoped_delivery_preserves_skift_project_targets_and_checks_the_originating_repository() {
+    use almanac::effect::Planned;
+    use almanac::runtime::Runtime;
+    use almanac::store::MemoryStore;
+    for (repo, allowed) in [("example/allowed", true), ("example/other", false)] {
+        let (tracker, fake) = skift(existing("work")).await;
+        let store = Arc::new(MemoryStore::default());
+        pending_effects(
+            &store,
+            repo,
+            vec![
+                Planned::File {
+                    target: target("work"),
+                    title: "Finding".into(),
+                    body: Untrusted::new("details".into()),
+                },
+                Planned::Ask {
+                    target: target("work"),
+                    question: "Help".into(),
+                    pull: Some(7),
+                    body: Untrusted::new("question".into()),
+                },
+                Planned::Resolve {
+                    target: target("work"),
+                    item: Item::Filed {
+                        key: "finding".into(),
+                    },
+                    evidence: "checks passed".into(),
+                },
+                Planned::Resolve {
+                    target: target("work"),
+                    item: Item::Named(target("2")),
+                    evidence: "answered".into(),
+                },
+            ],
+        )
+        .await;
+        let rt = Runtime::new(
+            vec![],
+            Providers::new()
+                .repositories(Some(vec![target("example/allowed")]))
+                .provide::<dyn Tracker>(Arc::new(tracker)),
+        )
+        .with_store(store);
+        let deliveries = rt.deliver().await.unwrap();
+        assert_eq!(deliveries.len(), 4);
+        assert!(
+            deliveries
+                .iter()
+                .all(|delivery| delivery.error.is_none() == allowed)
+        );
+        if allowed {
+            assert_eq!(status(&fake, 1), "done");
+            assert_eq!(status(&fake, 2), "done");
+            assert_eq!(
+                fake.lock().unwrap().nodes[1]["assigneeKind"],
+                "ASSIGNEE_KIND_USER"
+            );
+            assert_eq!(patches(&fake).len(), 4);
+        } else {
+            assert!(fake.lock().unwrap().calls.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn scoped_process_wide_alerts_can_still_target_a_skift_project() {
+    use almanac::effect::Planned;
+    use almanac::runtime::Runtime;
+    use almanac::store::{EntryStatus, MemoryStore, Store};
+    let (tracker, fake) = skift(existing("work")).await;
+    let store = Arc::new(MemoryStore::default());
+    let alert = Planned::Ask {
+        target: target("work"),
+        question: "Budget reached".into(),
+        pull: None,
+        body: Untrusted::new(String::new()),
+    };
+    store
+        .note(
+            "budget:all:1",
+            serde_json::to_value(alert).unwrap(),
+            EntryStatus::Pending,
+        )
+        .await
+        .unwrap();
+    let rt = Runtime::new(
+        vec![],
+        Providers::new()
+            .repositories(Some(vec![target("example/allowed")]))
+            .provide::<dyn Tracker>(Arc::new(tracker)),
+    )
+    .with_store(store);
+    assert!(rt.deliver().await.unwrap()[0].error.is_none());
+    assert_eq!(patches(&fake).len(), 1);
+    assert_eq!(patches(&fake)[0]["project"], "work");
+}
+
 #[tokio::test]
 async fn a_name_that_is_not_a_number_is_refused_before_skift_is_called() {
     let (tracker, fake) = skift(existing("repo")).await;

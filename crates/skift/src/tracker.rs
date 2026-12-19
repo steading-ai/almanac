@@ -265,6 +265,10 @@ impl SkiftTracker {
 }
 
 impl Tracker for SkiftTracker {
+    fn repository_target(&self, _target: &Slug) -> Option<Slug> {
+        None
+    }
+
     fn file<'a>(
         &'a self,
         key: &'a str,

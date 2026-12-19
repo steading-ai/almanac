@@ -275,6 +275,7 @@ pub mod conformance {
     fn request(budgets: &[Budget]) -> ClaimRequest<'_> {
         ClaimRequest {
             budgets,
+            repos: None,
             overall: None,
             window: HOUR,
             now: NOW,
@@ -302,6 +303,7 @@ pub mod conformance {
         one_of_two_concurrent_claims_wins(&open("race"), &open("race")).await;
         a_budget_trips_once_per_window_and_refills(&open("budget")).await;
         an_overall_budget_stops_every_workflow(&open("overall")).await;
+        excluded_repositories_stay_queued_without_spending_budget(&open("repos")).await;
         a_live_event_runs_before_any_scanned_event(&open("lanes")).await;
         a_live_event_lifts_a_scanned_event_on_its_key(&open("lifted")).await;
         effects_no_run_produced_are_delivered_once(&open("noted")).await;
@@ -419,6 +421,66 @@ pub mod conformance {
         };
         assert_eq!(s.claim(capped).await.unwrap(), tripped);
         assert_eq!(s.claim(capped).await.unwrap(), Claim::Idle);
+    }
+
+    async fn excluded_repositories_stay_queued_without_spending_budget(s: &Arc<dyn Store>) {
+        for (key, payload) in [
+            (
+                "other",
+                json!({"repository": {"full_name": "example/other"}}),
+            ),
+            ("missing", json!({})),
+            (
+                "case",
+                json!({"repository": {"full_name": "example/Allowed"}}),
+            ),
+            (
+                "allowed",
+                json!({"repository": {"full_name": "example/allowed"}}),
+            ),
+        ] {
+            admit(s, key, key, payload).await;
+        }
+        let one = [Budget {
+            workflow: W,
+            limit: 1,
+        }];
+        let allowed = ["example/allowed".parse::<Slug>().unwrap()];
+        let none: [Slug; 0] = [];
+        let scoped = ClaimRequest {
+            repos: Some(&allowed),
+            overall: Some(1),
+            ..request(&one)
+        };
+        assert_eq!(
+            s.claim(ClaimRequest {
+                repos: Some(&none),
+                ..scoped
+            })
+            .await
+            .unwrap(),
+            Claim::Idle
+        );
+        let Claim::Run(run) = s.claim(scoped).await.unwrap() else {
+            panic!("allowed work must not be starved by excluded work")
+        };
+        assert_eq!(run.key, "allowed");
+        s.release(&run.id, &[], vec![], EntryStatus::Pending)
+            .await
+            .unwrap();
+        assert_eq!(
+            s.claim(scoped).await.unwrap(),
+            Claim::Idle,
+            "excluded work must not trip a budget"
+        );
+        let unscoped = ClaimRequest {
+            now: NOW + HOUR + Duration::from_secs(1),
+            ..request(&one)
+        };
+        let Claim::Run(run) = s.claim(unscoped).await.unwrap() else {
+            panic!("excluded backlog must remain queued")
+        };
+        assert_eq!(run.key, "other");
     }
 
     async fn a_live_event_runs_before_any_scanned_event(s: &Arc<dyn Store>) {

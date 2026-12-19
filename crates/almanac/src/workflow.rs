@@ -47,6 +47,10 @@ impl Scanner {
     /// of them. A named repository missing from `visible` is an error, because scanning nothing
     /// would read as all clear.
     pub fn narrow(&self, visible: Vec<Slug>) -> Result<Vec<Slug>, StepError> {
+        let visible: Vec<_> = visible
+            .into_iter()
+            .filter(|repo| self.providers.permits(repo))
+            .collect();
         let Some(wanted) = &self.repo else {
             return Ok(visible);
         };

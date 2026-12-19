@@ -33,6 +33,7 @@ pub struct Providers {
     agent_harnesses: HashMap<&'static str, Arc<dyn Harness>>,
     identity: Vec<String>,
     alerts: Option<Slug>,
+    repos: Option<Vec<Slug>>,
 }
 
 impl Providers {
@@ -67,6 +68,37 @@ impl Providers {
     pub fn alerting(mut self, target: Slug) -> Self {
         self.alerts = Some(target);
         self
+    }
+
+    /// Restricts repository ingress, scans, and effect targets. Repeated calls intersect scopes;
+    /// None leaves the current scope unchanged.
+    pub fn repositories(mut self, repos: Option<Vec<Slug>>) -> Self {
+        if let Some(repos) = repos {
+            self.repos = Some(match self.repos.take() {
+                Some(current) => current
+                    .into_iter()
+                    .filter(|repo| repos.contains(repo))
+                    .collect(),
+                None => repos,
+            });
+        }
+        self
+    }
+
+    pub(crate) fn repository_scoped(&self) -> bool {
+        self.repos.is_some()
+    }
+
+    pub(crate) fn repos(&self) -> Option<&[Slug]> {
+        self.repos.as_deref()
+    }
+
+    pub(crate) fn permits(&self, repo: &Slug) -> bool {
+        self.repos.as_ref().is_none_or(|repos| repos.contains(repo))
+    }
+
+    pub(crate) fn permits_payload(&self, payload: &serde_json::Value) -> bool {
+        crate::store::permits_payload(self.repos(), payload)
     }
 
     pub(crate) fn identity(&self) -> Vec<String> {

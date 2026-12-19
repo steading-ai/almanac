@@ -394,6 +394,9 @@ impl Runtime {
     }
 
     async fn admission(&self, e: &Envelope) -> Stored<Admission> {
+        if !self.providers.permits_payload(&e.payload) {
+            return Ok(Admission::Drop(Ingest::Rejected));
+        }
         if e.depth > self.limits.max_depth {
             return Ok(Admission::Drop(Ingest::ChainStopped));
         }
@@ -450,6 +453,16 @@ impl Runtime {
     }
 
     async fn execute(&self, w: &dyn Registered, run: &Run) -> (Outcome, Vec<Subject>) {
+        if !self.providers.permits_payload(&run.payload) {
+            return (
+                Outcome::Stopped {
+                    run_id: run.id.clone(),
+                    workflow: w.name(),
+                    reason: "repository is outside the configured scope; check repos or ALMANAC_REPOS before retrying".to_string(),
+                },
+                vec![],
+            );
+        }
         let cx = Cx::new(
             run.id.clone(),
             (run.workflow.clone(), run.key.clone()),
@@ -530,6 +543,7 @@ impl Runtime {
             }
             let request = ClaimRequest {
                 budgets,
+                repos: self.providers.repos(),
                 overall: self.limits.overall_cap,
                 window: BUDGET_WINDOW,
                 now: self.clock.now(),
@@ -656,6 +670,30 @@ impl Runtime {
     async fn apply(&self, entry: &Entry) -> Result<(), StepError> {
         let planned: Planned = serde_json::from_value(entry.effect.clone())
             .map_err(|e| StepError(format!("{}: unreadable effect: {e}", entry.key)))?;
+        if self.providers.repository_scoped()
+            && let Some(run_id) = &entry.run_id
+        {
+            let run = self.store.run(run_id).await?;
+            if run.is_none_or(|run| !self.providers.permits_payload(&run.payload)) {
+                return Err(StepError(
+                    "cannot deliver effect: its originating run is missing or outside the configured scope; restore the run or check repos or ALMANAC_REPOS before retrying".to_string(),
+                ));
+            }
+        }
+        let target = match &planned {
+            Planned::Attest { repo, .. } | Planned::Push { repo, .. } => Some(repo.clone()),
+            Planned::File { target, .. }
+            | Planned::Ask { target, .. }
+            | Planned::Resolve { target, .. } => self
+                .provider::<dyn Tracker>("Tracker")?
+                .repository_target(target),
+            Planned::Await { .. } => None,
+        };
+        if target.is_some_and(|repo| !self.providers.permits(&repo)) {
+            return Err(StepError(
+                "effect target is outside the configured scope; check repos or ALMANAC_REPOS before retrying".to_string(),
+            ));
+        }
         let key = entry.key.as_str();
         match &planned {
             Planned::Await { .. } => Ok(()),
@@ -757,6 +795,12 @@ impl Runtime {
     /// Lists every workflow's current subjects and ingests them as scanned events. Scanning
     /// twice is harmless, because scanned events have stable delivery IDs.
     pub async fn backfill(&self, repo: Option<&Slug>) -> Result<Backfill, crate::diag::Error> {
+        if repo.is_some_and(|repo| !self.providers.permits(repo)) {
+            return Err(crate::diag::Error::ScanFailed {
+                workflow: "backfill".to_string(),
+                reason: "repository is outside the configured scope; choose a repository from repos or ALMANAC_REPOS".to_string(),
+            });
+        }
         let mut report = Backfill::default();
         let Ok(_scanning) = self.scanning.try_lock() else {
             report.skipped = true;
@@ -803,7 +847,8 @@ impl Runtime {
             }
             *last = Some(now);
         }
-        if let Some(sweep) = self.providers.get::<dyn Sweep>()
+        if !self.providers.repository_scoped()
+            && let Some(sweep) = self.providers.get::<dyn Sweep>()
             && let Err(StepError(error)) = sweep.sweep().await
         {
             tracing::warn!(%error, "could not sweep for failed deliveries");
