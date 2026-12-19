@@ -23,6 +23,22 @@ fn stderr(out: &Output) -> String {
 }
 
 #[test]
+fn the_library_application_describes_the_same_workflows_as_the_cli() {
+    let application = almanac_renovate::application();
+    let runtime = almanac::runtime::Runtime::new(
+        (application.workflows)(),
+        almanac::providers::Providers::new(),
+    );
+    let manifest = serde_json::to_value(runtime.manifest()).unwrap();
+    assert!(!manifest.as_array().unwrap().is_empty());
+
+    let out = run(None, &["--format", "json", "synth"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let cli_manifest: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(manifest, cli_manifest);
+}
+
+#[test]
 fn a_bad_config_key_stops_the_almanac_and_points_at_the_line() {
     let out = run(Some("github_token = \"abc\"\n"), &["check"]);
     assert!(!out.status.success());

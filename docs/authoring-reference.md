@@ -1,6 +1,12 @@
 # Authoring API
 
-The parts of the library a workflow uses. All are in `almanac::prelude`. `cargo doc --open` documents the rest.
+The application entrypoint and workflow API. Workflow types and macros are in `almanac::prelude`. `cargo doc --open` documents the rest.
+
+## Application entrypoint
+
+`almanac::Application` groups the binary's `name`, `workflows`, provider `setup`, and custom `verbs`. Its `run()` method runs the shared CLI with the process arguments and environment. `almanac::main` and `almanac::main_with` remain available.
+
+An almanac can expose an `application() -> almanac::Application` function from its library and call `application().run()` in `main`. Tests can inspect the workflow registrations without parsing CLI arguments or setting up providers. Constructing an `Application` calls neither callback.
 
 ## `#[workflow]`
 
