@@ -178,3 +178,66 @@ async fn a_group_is_as_young_as_its_newest_package() {
         Published::At(datetime!(2026-11-05 0:00 UTC))
     );
 }
+
+#[test]
+fn badges_supply_canonical_names_instead_of_display_names_or_alt_text() {
+    let body = "| ansible-core | `2.21.5` → `2.22.0` | ![age](https://developer.mend.io/api/mc/badges/age/pypi/ansible-core/2.22.0?slim=true) |
+| [aqua:ast-grep/ast-grep](https://redirect.github.com/ast-grep/ast-grep) | `0.51.0` → `0.51.1` | ![age](https://developer.mend.io/api/mc/badges/age/github-tags/ast-grep%2fast-grep/0.51.1?slim=true) |";
+    assert_eq!(
+        parsed(body),
+        [
+            from("2.21.5", package("pypi", "ansible-core", "2.22.0")),
+            from(
+                "0.51.0",
+                package("github-tags", "ast-grep/ast-grep", "0.51.1")
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_unlinked_package_cell_does_not_disappear() {
+    let body = "| ghcr.io/example/features/tool | feature | major | `2` → `4` |";
+    assert_eq!(
+        parsed(body),
+        [from("2", package("", "ghcr.io/example/features/tool", "4"))]
+    );
+}
+
+#[tokio::test]
+async fn an_unreadable_group_row_makes_the_whole_update_unknown() {
+    for indent in ["", " ", "\t"] {
+        let body = format!("{GO_GROUP}\n{indent}| broken | `1` → unreadable |\n");
+        let update = Untrusted::new(update_of(&PullText { body: Some(body) }));
+        let registry = Arc::new(Recording {
+            answer: Some(Published::At(datetime!(2020-01-01 0:00 UTC))),
+            ..Recording::default()
+        });
+        assert_eq!(
+            RegistryAges(registry.clone())
+                .newest(&update)
+                .await
+                .unwrap(),
+            Published::Unknown
+        );
+        assert!(registry.asked.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn uses_with_is_not_assumed_to_be_a_datasource_without_metadata() {
+    let body = "| [example/tool](https://redirect.github.com/example/tool) | uses-with | patch | `1.0.0` → `1.0.1` |";
+    assert_eq!(
+        parsed(body),
+        [from("1.0.0", package("", "example/tool", "1.0.1"))]
+    );
+}
+
+#[test]
+fn a_diff_link_supplies_an_encoded_scoped_package_identity() {
+    let body = "| [friendly](https://example.com/) | [`1.0.0` → `1.1.0`](https://renovatebot.com/diffs/npm/%40example%2ftool/1.0.0/1.1.0) |";
+    assert_eq!(
+        parsed(body),
+        [from("1.0.0", package("npm", "@example/tool", "1.1.0"))]
+    );
+}

@@ -89,6 +89,7 @@ dependencies = [
  "github",
  "insta",
  "json5",
+ "percent-encoding",
  "proptest",
  "registry",
  "reqwest",

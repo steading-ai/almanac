@@ -17,6 +17,7 @@ futures = "0.3"
 claude = { path = "../../crates/claude" }
 github = { path = "../../crates/github" }
 json5 = "1"
+percent-encoding = "2"
 registry = { path = "../../crates/registry" }
 sandbox = { path = "../../crates/sandbox" }
 serde = { version = "1", features = ["derive"] }

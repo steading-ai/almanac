@@ -33,18 +33,22 @@ fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
     Some(&rest[..rest.find(close)?])
 }
 
-/// `(datasource, version)` from a URL like `.../badges/age/go/example.com/mod/v1.104.4?slim=true`.
-fn from_url(row: &str, marker: &str) -> Option<(String, String)> {
+/// Source identity and version from a Renovate age badge or diff link.
+fn from_url(row: &str, marker: &str, diff: bool) -> Option<(String, String, String)> {
     let start = row.find(marker)? + marker.len();
     let rest = &row[start..];
     let end = rest.find([')', '?', ' ']).unwrap_or(rest.len());
     let parts: Vec<&str> = rest[..end].split('/').collect();
-    match parts.as_slice() {
-        [datasource, .., version] if parts.len() >= 3 => {
-            Some(((*datasource).to_string(), (*version).to_string()))
-        }
-        _ => None,
+    let tail = if diff { 2 } else { 1 };
+    if parts.len() < tail + 2 {
+        return None;
     }
+    let name = parts[1..parts.len() - tail].join("/");
+    let name = percent_encoding::percent_decode_str(&name)
+        .decode_utf8()
+        .ok()?
+        .into_owned();
+    Some((parts[0].to_string(), name, parts.last()?.to_string()))
 }
 
 fn bare(version: &str) -> String {
@@ -75,14 +79,20 @@ fn old_version(row: &str) -> String {
 }
 
 fn package_of(row: &str) -> Option<UpdatedPackage> {
-    let name = between(row, "[", "]")?.to_string();
-    let exact = from_url(row, "/badges/age/").or_else(|| from_url(row, "renovatebot.com/diffs/"));
-    let (datasource, version) = match exact {
+    let cell = row.split('|').nth(1)?.trim();
+    let name = if cell.starts_with('[') {
+        between(cell, "[", "]")?
+    } else {
+        cell
+    };
+    let exact = from_url(row, "/badges/age/", false)
+        .or_else(|| from_url(row, "renovatebot.com/diffs/", true));
+    let (datasource, name, version) = match exact {
         Some(found) => found,
         None => {
             let kind = row.split('|').nth(2).unwrap_or_default().trim();
             let datasource = if kind == "action" { "github-tags" } else { "" };
-            (datasource.to_string(), from_change(row)?)
+            (datasource.to_string(), name.to_string(), from_change(row)?)
         }
     };
     Some(UpdatedPackage {
@@ -93,16 +103,19 @@ fn package_of(row: &str) -> Option<UpdatedPackage> {
     })
 }
 
-/// Reads the table Renovate puts at the top of a pull request. Anything it cannot read is left
-/// out, and an update it cannot fully read is not cooled, so a parsing gap only ever makes
-/// Almanac wait.
+/// Reads the table Renovate puts at the top of a pull request. If any update row cannot be
+/// read, the whole update is unknown: a group must never cool using only a readable subset.
 pub fn update_of(text: &PullText) -> Update {
     let body = text.body.as_deref().unwrap_or_default();
     let rows = body
         .lines()
+        .map(str::trim_start)
         .filter(|l| l.starts_with('|') && l.contains('→'));
     Update {
-        packages: rows.filter_map(package_of).collect(),
+        packages: rows
+            .map(package_of)
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default(),
     }
 }
 
