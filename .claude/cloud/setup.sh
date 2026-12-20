@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepares a Claude Code cloud session to work in this repo: podman, then the
-# tools mise.toml pins. The Steading cloud environment's setup script runs this
+# tools mise.toml pins. A cloud environment's setup script runs this
 # as root in a fresh microVM. Safe to rerun.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -10,7 +10,7 @@ if ! command -v podman > /dev/null; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq podman
 fi
 
-# Stand alone: bootstrap mise when nothing else (the dotfiles install, say) has.
+# Bootstrap mise when the machine lacks it.
 export PATH="$HOME/.local/bin:$PATH"
 if ! command -v mise > /dev/null; then
   installer="$(mktemp)"
@@ -22,9 +22,6 @@ if ! command -v mise > /dev/null; then
   rm -f "$installer"
 fi
 
-# Neither this install nor any later mise command in the session may rewrite the
-# committed mise.lock (mise adds platform notes to it), so turn that off for good.
-mise settings set lockfile false
 mise trust --quiet
 mise install
 
