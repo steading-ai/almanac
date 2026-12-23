@@ -215,3 +215,58 @@ var _ = Describe("Published", func() {
 		Expect(err).To(MatchError(ContainSubstring("timeout")))
 	}, SpecTimeout(10*time.Second))
 })
+
+// Renovate can show a release's version without the v its tag has.
+var _ = Describe("A GitHub release named by a numeric version", func() {
+	const exact, prefixed = "/repos/example/tool/releases/tags/1.2.3", "/repos/example/tool/releases/tags/v1.2.3"
+	dated := answer{http.StatusOK, []byte(`{"published_at": "2026-11-04T19:10:58Z"}`)}
+
+	It("is looked up with a v when the exact tag is missing", func(ctx SpecContext) {
+		fake := serving(map[string]answer{prefixed: dated})
+		at, known, err := fake.registry().Published(ctx, pkg(registry.GitHubRelease, "example/tool", "1.2.3"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(known).To(BeTrue())
+		Expect(at).To(BeTemporally("==", utc("2026-11-04T19:10:58Z")))
+		Expect(fake.requests.Load()).To(BeEquivalentTo(2))
+	})
+
+	It("is not looked up again when the exact tag has no date", func(ctx SpecContext) {
+		fake := serving(map[string]answer{exact: {http.StatusOK, []byte(`{}`)}, prefixed: dated})
+		_, known, err := fake.registry().Published(ctx, pkg(registry.GitHubRelease, "example/tool", "1.2.3"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(known).To(BeFalse())
+		Expect(fake.requests.Load()).To(BeEquivalentTo(1))
+	})
+
+	It("is not looked up again when GitHub fails", func(ctx SpecContext) {
+		fake := serving(map[string]answer{exact: {http.StatusServiceUnavailable, nil}, prefixed: dated})
+		_, _, err := fake.registry().Published(ctx, pkg(registry.GitHubRelease, "example/tool", "1.2.3"))
+		Expect(err).To(HaveOccurred())
+		Expect(fake.requests.Load()).To(BeEquivalentTo(1))
+	})
+
+	DescribeTable("tries a v only for a plain numeric version", func(ctx SpecContext, version string, requests int) {
+		fake := serving(nil)
+		_, known, err := fake.registry().Published(ctx, pkg(registry.GitHubRelease, "example/tool", version))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(known).To(BeFalse())
+		Expect(fake.requests.Load()).To(BeEquivalentTo(requests))
+	},
+		Entry("a number", "1.2.3", 2),
+		Entry("a v already", "v1.2.3", 1),
+		Entry("a word", "latest", 1),
+		Entry("a path", "1.2.3/rc", 1),
+	)
+
+	It("has its artifact fetched from the prefixed release", func(ctx SpecContext) {
+		fake := servingAt(func(base string) map[string]answer {
+			return map[string]answer{
+				prefixed:         ok(`{"tarball_url": "` + base + `/source.tar.gz"}`),
+				"/source.tar.gz": ok("source archive"),
+			}
+		})
+		got, err := fake.registry().Artifact(ctx, pkg(registry.GitHubRelease, "example/tool", "1.2.3"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(got)).To(Equal("source archive"))
+	})
+})

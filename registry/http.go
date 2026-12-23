@@ -96,7 +96,7 @@ func (r *HTTP) Published(ctx context.Context, p Package) (time.Time, bool, error
 	default:
 		return time.Time{}, false, nil
 	}
-	found, ok, err := r.json(ctx, p, "read the publish time", address)
+	found, ok, err := r.release(ctx, p, "read the publish time", address)
 	if err != nil || !ok {
 		return time.Time{}, false, err
 	}
@@ -131,7 +131,7 @@ func (r *HTTP) Artifact(ctx context.Context, p Package) ([]byte, error) {
 	default:
 		return nil, noArtifact(p)
 	}
-	found, ok, err := r.json(ctx, p, "find the archive", index)
+	found, ok, err := r.release(ctx, p, "find the archive", index)
 	if err != nil {
 		return nil, err
 	}
@@ -150,6 +150,19 @@ func noArtifact(p Package) error {
 		Help:    "nothing can diff this release, so a person must review it",
 		Err:     ErrNoArtifact,
 	}
+}
+
+// release reads the registry's JSON document about p at address, which ends in p's version for a
+// GitHub release. Renovate can show a numeric version without the v its GitHub tag has, so a
+// missing tag is looked up again with one. A release that is there and gives no date is not.
+func (r *HTTP) release(ctx context.Context, p Package, doing, address string) (found any, ok bool, err error) {
+	found, ok, err = r.json(ctx, p, doing, address)
+	version := p.version.String()
+	numeric := version != "" && '0' <= version[0] && version[0] <= '9' && !strings.Contains(version, "/")
+	if err != nil || ok || p.ecosystem != GitHubRelease || !numeric {
+		return found, ok, err
+	}
+	return r.json(ctx, p, doing, strings.TrimSuffix(address, version)+"v"+version)
 }
 
 // json reads the registry's JSON document at address, which was built here. ok is false when
