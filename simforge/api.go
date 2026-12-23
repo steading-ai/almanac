@@ -563,6 +563,7 @@ func (f *Forge) createCommit(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	sha := f.world.nextSHA()
 	f.world.commits[sha] = str(body, "message")
+	f.world.parents[sha] = strs(body, "parents")
 	f.mu.Unlock()
 	who := object{"name": "almanac", "email": "almanac@localhost", "date": timestamp}
 	author, committer := any(who), any(who)
@@ -599,15 +600,22 @@ func (f *Forge) commit(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// updateRef moves a branch that exists, and every pull request on it.
+// updateRef moves a branch that exists, and every pull request on it. As GitHub does, it refuses
+// an update that is not a fast-forward unless it is forced. See
+// https://docs.github.com/en/rest/git/refs#update-a-reference.
 func (f *Forge) updateRef(w http.ResponseWriter, r *http.Request) {
 	body := decode(r)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	name, branch, sha := fullName(r), r.PathValue("branch"), str(body, "sha")
 	ref := branchRef{name, branch}
-	if _, ok := f.world.refs[ref]; !ok {
+	current, ok := f.world.refs[ref]
+	if !ok {
 		reply(w, http.StatusUnprocessableEntity, object{"message": "Reference does not exist"})
+		return
+	}
+	if forced, _ := body["force"].(bool); !forced && !f.world.descends(sha, current) {
+		reply(w, http.StatusUnprocessableEntity, object{"message": "Update is not a fast forward"})
 		return
 	}
 	f.world.refs[ref] = sha

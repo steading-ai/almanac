@@ -202,6 +202,7 @@ type world struct {
 	assignees  map[thread][]string
 	refs       map[branchRef]string
 	commits    map[string]string
+	parents    map[string][]string
 	tarballs   map[string][]byte
 	writes     []Write
 	reads      []string
@@ -226,6 +227,7 @@ func newWorld() *world {
 		assignees: map[thread][]string{},
 		refs:      map[branchRef]string{},
 		commits:   map[string]string{},
+		parents:   map[string][]string{},
 		tarballs:  map[string][]byte{},
 	}
 }
@@ -242,6 +244,22 @@ func (w *world) nextSHA() string {
 	binary.BigEndian.PutUint64(n[:], uint64(w.nextID()))
 	sum := sha256.Sum256(n[:])
 	return hex.EncodeToString(sum[:])[:40]
+}
+
+// descends reports whether sha is ancestor, or a commit that has it among its ancestors.
+func (w *world) descends(sha, ancestor string) bool {
+	seen := map[string]bool{}
+	for next := []string{sha}; len(next) > 0; {
+		sha, next = next[0], next[1:]
+		if sha == ancestor {
+			return true
+		}
+		if !seen[sha] {
+			seen[sha] = true
+			next = append(next, w.parents[sha]...)
+		}
+	}
+	return false
 }
 
 // moveHead points a pull request at a new head commit.
