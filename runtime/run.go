@@ -219,13 +219,13 @@ func (r *Runtime) release(ctx context.Context, run store.Run, d decision) (Outco
 		}
 		return refused, err
 	}
-	refused, err := end(store.Ending{Links: d.links, Effects: d.planned, Traces: r.traces(run, d.outcome)})
+	refused, err := end(store.Ending{Links: d.links, Effects: d.planned, Traces: r.traces(run, d.outcome), Failed: d.outcome.Result == Failed})
 	if !refused {
 		return d.outcome, err
 	}
 	failed := Outcome{Result: Failed, RunID: run.ID, Workflow: run.Workflow, Reason: "what this run decided was not recorded: " + err.Error()}
 	if !errors.Is(err, store.ErrInterrupted) {
-		_, err = end(store.Ending{})
+		_, err = end(store.Ending{Failed: true})
 		return failed, err
 	}
 	return failed, nil

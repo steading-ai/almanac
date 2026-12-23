@@ -588,12 +588,87 @@ func Conformance(fresh Fresh) {
 			s.release(st, run.ID, effect.Live, `"x"`)
 			key := run.ID + ":0"
 
-			gomega.Expect(st.DeliveryFailed(s.ctx, key, "down", 2)).To(gomega.Succeed())
+			gomega.Expect(st.DeliveryFailed(s.ctx, key, "down", now.Add(time.Minute))).To(gomega.Succeed())
 			gomega.Expect(s.undelivered(st)[0].Attempts).To(gomega.Equal(1))
-			gomega.Expect(st.DeliveryFailed(s.ctx, key, "down\x00again\xff", 2)).To(gomega.Succeed())
+			gomega.Expect(s.undelivered(st)[0].RetryAt).To(gomega.BeTemporally("==", now.Add(time.Minute)))
+			gomega.Expect(st.DeliveryFailed(s.ctx, key, "down\x00again\xff", time.Time{})).To(gomega.Succeed())
 			gomega.Expect(s.undelivered(st)).To(gomega.BeEmpty())
 			gomega.Expect(s.outbox(st, run.ID)[0].Status).To(gomega.Equal(store.Failed))
 		})
+
+		ginkgo.It("forgets asking a person once the question is given up on, and only that", func() {
+			st := s.open("unasked")
+			s.admit(st, "d1", "k", "1")
+			run := s.started(st)
+			trace := func(kind effect.Kind, ago time.Duration) store.Trace {
+				return store.Trace{Kind: kind, At: now.Add(-ago)}
+			}
+			gomega.Expect(st.Release(s.ctx, run.ID, store.Ending{
+				Effects: []json.RawMessage{json.RawMessage(`{"Ask": {}}`), json.RawMessage(`{"Push": {}}`)},
+				Traces:  []store.Trace{trace(effect.KindAsk, 3*time.Minute), trace(effect.KindAsk, 2*time.Minute), trace(effect.KindPush, time.Minute)},
+			}, effect.Live)).To(gomega.Succeed())
+			// The second call is one whose first answer was lost.
+			for _, key := range []string{run.ID + ":0", run.ID + ":0", run.ID + ":1"} {
+				gomega.Expect(st.DeliveryFailed(s.ctx, key, "down", time.Time{})).To(gomega.Succeed())
+			}
+			left, err := st.Traces(s.ctx, w, "k", now.Add(-time.Hour))
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(left).To(gomega.HaveExactElements(
+				gomega.HaveField("At", gomega.BeTemporally("==", now.Add(-3*time.Minute))),
+				gomega.HaveField("Kind", effect.KindPush),
+			))
+		})
+
+		ginkgo.DescribeTable("says whether a key's last run came to nothing",
+			func(failed bool, ends map[string]store.Status, want bool) {
+				st := s.open("fruitless")
+				s.admit(st, "d1", "k", "1")
+				_, ok, err := st.Fruitless(s.ctx, w, "k")
+				gomega.Expect(err).NotTo(gomega.HaveOccurred())
+				gomega.Expect(ok).To(gomega.BeFalse(), "no run yet")
+				run := s.started(st)
+				_, ok, err = st.Fruitless(s.ctx, w, "k")
+				gomega.Expect(err).NotTo(gomega.HaveOccurred())
+				gomega.Expect(ok).To(gomega.BeFalse(), "still running")
+
+				ending := store.Ending{Failed: failed}
+				var statuses []store.Status
+				for effect, status := range ends {
+					ending.Effects = append(ending.Effects, json.RawMessage(`{"`+effect+`": {}}`))
+					statuses = append(statuses, status)
+				}
+				gomega.Expect(st.Release(s.ctx, run.ID, ending, effect.Live)).To(gomega.Succeed())
+				for i, status := range statuses {
+					key := fmt.Sprintf("%s:%d", run.ID, i)
+					switch status {
+					case store.Applied:
+						gomega.Expect(st.Delivered(s.ctx, key)).To(gomega.Succeed())
+					case store.Failed:
+						gomega.Expect(st.DeliveryFailed(s.ctx, key, "down", time.Time{})).To(gomega.Succeed())
+					}
+				}
+				started, ok, err := st.Fruitless(s.ctx, w, "k")
+				gomega.Expect(err).NotTo(gomega.HaveOccurred())
+				gomega.Expect(ok).To(gomega.Equal(want))
+				if want {
+					gomega.Expect(started).To(gomega.BeTemporally("==", now))
+				}
+				_, ok, err = st.Fruitless(s.ctx, other, "k")
+				gomega.Expect(err).NotTo(gomega.HaveOccurred())
+				gomega.Expect(ok).To(gomega.BeFalse(), "another workflow's key")
+
+				s.admit(st, "d2", "k", "2")
+				_, ok, err = st.Fruitless(s.ctx, w, "k")
+				gomega.Expect(err).NotTo(gomega.HaveOccurred())
+				gomega.Expect(ok).To(gomega.BeFalse(), "a newer event will run")
+			},
+			ginkgo.Entry("it failed", true, nil, true),
+			ginkgo.Entry("it decided nothing", false, nil, false),
+			ginkgo.Entry("its push was given up on", false, map[string]store.Status{"Attest": store.Applied, "Push": store.Failed}, true),
+			ginkgo.Entry("its push is still being tried", false, map[string]store.Status{"Attest": store.Failed, "Push": store.Pending}, false),
+			ginkgo.Entry("its question landed", false, map[string]store.Status{"Attest": store.Failed, "Ask": store.Applied}, false),
+			ginkgo.Entry("everything landed", false, map[string]store.Status{"Attest": store.Applied}, false),
+		)
 	})
 
 	ginkgo.Describe("hostile text", func() {

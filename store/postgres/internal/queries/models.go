@@ -31,6 +31,7 @@ type Outbox struct {
 	LastError pgtype.Text
 	CreatedAt time.Time
 	AppliedAt pgtype.Timestamptz
+	RetryAt   pgtype.Timestamptz
 }
 
 type Pending struct {
@@ -58,6 +59,7 @@ type Run struct {
 	Status     string
 	StartedAt  time.Time
 	FinishedAt pgtype.Timestamptz
+	Failed     bool
 }
 
 type RunLog struct {

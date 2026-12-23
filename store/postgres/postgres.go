@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -342,7 +343,7 @@ func (s *Store) Release(ctx context.Context, runID string, ending store.Ending, 
 		return failed(err)
 	}
 	return s.inTx(ctx, func(q *queries.Queries) error {
-		run, err := q.FinishRun(ctx, queries.FinishRunParams{RunID: runID, Almanac: s.almanac})
+		run, err := q.FinishRun(ctx, queries.FinishRunParams{RunID: runID, Almanac: s.almanac, Failed: ending.Failed})
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("no run %q to release", runID)
@@ -439,6 +440,7 @@ func entry(r queries.OutboxRow) (store.Entry, error) {
 		Effect:   r.Effect,
 		Status:   status,
 		Attempts: int(r.Attempts),
+		RetryAt:  r.RetryAt.Time,
 	}, nil
 }
 
@@ -453,10 +455,10 @@ func (s *Store) Delivered(ctx context.Context, key string) error {
 // DeliveryFailed implements store.Store. The reason is kept with the entry;
 // U+0000 and bytes that are not UTF-8, which PostgreSQL's text refuses, become
 // U+FFFD.
-func (s *Store) DeliveryFailed(ctx context.Context, key, reason string, giveUp int) error {
+func (s *Store) DeliveryFailed(ctx context.Context, key, reason string, retryAt time.Time) error {
 	err := s.q.DeliveryFailed(ctx, queries.DeliveryFailedParams{
 		Reason:  strings.ToValidUTF8(strings.ReplaceAll(reason, "\x00", "\uFFFD"), "\uFFFD"),
-		GiveUp:  int32(giveUp),
+		RetryAt: pgtype.Timestamptz{Time: retryAt, Valid: !retryAt.IsZero()},
 		Key:     key,
 		Almanac: s.almanac,
 	})
@@ -464,6 +466,18 @@ func (s *Store) DeliveryFailed(ctx context.Context, key, reason string, giveUp i
 		return failed(err)
 	}
 	return nil
+}
+
+// Fruitless implements store.Store.
+func (s *Store) Fruitless(ctx context.Context, workflow, key string) (time.Time, bool, error) {
+	started, err := s.q.Fruitless(ctx, queries.FruitlessParams{Almanac: s.almanac, Workflow: workflow, Key: key})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, failed(err)
+	}
+	return started, true, nil
 }
 
 // Recover implements store.Store.

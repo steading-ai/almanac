@@ -92,6 +92,8 @@ Text is for people. With `--format json`, each verb prints one line of JSON:
 | `simulate` | `{"simulate", "why", "outcomes"}`. `simulate` is what became of the event, such as `queued`, `unrouted`, `rejected` or `ignored`, and `why` says why it started nothing, or is `null`. |
 | `explain` | `{"code", "page"}`. |
 
+`unchanged` counts what was already seen. One whose run came to nothing counts as `queued` when it is [due to be tried again](operating.md).
+
 `backfill` and `simulate` add `"elsewhere": true` when another process is running the almanac and will run what they queued.
 
 Each outcome is `{"result", "run_id", "workflow", "reason", "denied", "held", "recorded"}`, with empty fields left out. `result` is `ran`, `stopped`, `failed` or `budget-tripped`, and `recorded` is where each effect a run recorded is in delivery: `would-apply` in a dry run, and `pending`, `applied` or `failed` once live.

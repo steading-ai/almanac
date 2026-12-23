@@ -91,7 +91,7 @@ ON CONFLICT DO NOTHING;
 -- Ends a run if it is running, and says what it was before and whether this ended it. No row
 -- means this almanac has no such run.
 WITH finished AS (
-    UPDATE runs SET status = 'finished', finished_at = now()
+    UPDATE runs SET status = 'finished', finished_at = now(), failed = @failed
     WHERE id = @run_id AND almanac = @almanac AND status = 'running'
     RETURNING id
 )
@@ -108,12 +108,12 @@ VALUES (@key, @almanac, 0, @effect, @status)
 ON CONFLICT (key) DO NOTHING;
 
 -- name: Undelivered :many
-SELECT key, run_id, effect, status, attempts FROM outbox
+SELECT key, run_id, effect, status, attempts, retry_at FROM outbox
 WHERE almanac = @almanac AND status = 'pending'
 ORDER BY created_at, run_id, seq;
 
 -- name: Outbox :many
-SELECT key, run_id, effect, status, attempts FROM outbox
+SELECT key, run_id, effect, status, attempts, retry_at FROM outbox
 WHERE almanac = @almanac AND run_id = @run_id::text
 ORDER BY seq;
 
@@ -129,11 +129,44 @@ UPDATE outbox SET status = 'applied', applied_at = now()
 WHERE key = @key AND almanac = @almanac;
 
 -- name: DeliveryFailed :exec
-UPDATE outbox
-SET attempts = attempts + 1,
-    last_error = @reason::text,
-    status = CASE WHEN attempts + 1 >= @give_up::integer THEN 'failed' ELSE status END
-WHERE key = @key AND almanac = @almanac;
+-- Counts a failure. Without a time to retry, it gives up, and forgets the trace of a question
+-- nobody was asked. The key's next run waits for this one's effects, so that trace is the last.
+WITH entry AS (
+    UPDATE outbox
+    SET attempts = attempts + 1,
+        last_error = @reason::text,
+        retry_at = sqlc.narg(retry_at),
+        status = CASE WHEN sqlc.narg(retry_at)::timestamptz IS NULL THEN 'failed' ELSE status END
+    WHERE outbox.key = @key AND outbox.almanac = @almanac AND outbox.status = 'pending'
+    RETURNING run_id, status, effect
+)
+DELETE FROM ledger WHERE ctid = (
+    SELECT l.ctid FROM entry e
+    JOIN runs r ON r.id = e.run_id
+    JOIN ledger l ON l.almanac = r.almanac AND l.workflow = r.workflow AND l.key = r.key AND l.kind = 'Ask'
+    WHERE e.status = 'failed' AND e.effect -> 'Ask' IS NOT NULL
+    ORDER BY l.at DESC LIMIT 1
+);
+
+-- name: Fruitless :one
+-- When a key's last run started, if it came to nothing and nothing is under way or waiting.
+SELECT r.started_at FROM runs r
+WHERE r.seq = (
+    SELECT max(l.seq) FROM runs l
+    WHERE l.almanac = @almanac AND l.workflow = @workflow AND l.key = @key
+  )
+  AND r.status = 'finished'
+  AND (r.failed OR EXISTS (SELECT 1 FROM outbox o WHERE o.run_id = r.id AND o.status = 'failed'))
+  AND NOT EXISTS (
+    SELECT 1 FROM outbox o
+    WHERE o.run_id = r.id AND (o.status = 'pending' OR (o.status = 'applied' AND (
+      o.effect -> 'Push' IS NOT NULL OR o.effect -> 'File' IS NOT NULL OR o.effect -> 'Ask' IS NOT NULL
+    )))
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM pending p
+    WHERE p.almanac = r.almanac AND p.workflow = r.workflow AND p.key = r.key
+  );
 
 -- name: Interrupt :many
 -- Ends the runs left running that nobody is working, in the order they started.

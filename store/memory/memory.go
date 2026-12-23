@@ -36,9 +36,10 @@ type recording struct {
 type Store struct {
 	mu sync.Mutex
 
-	seen     map[[2]string]bool
-	pending  map[slot]*waiting
-	running  map[slot]string
+	seen    map[[2]string]bool
+	pending map[slot]*waiting
+	running map[slot]string
+	// finished is the runs released, and whether each failed.
 	finished map[string]bool
 	started  []start
 	// tripped is when each workflow's budget last tripped, and the overall one's under "".
@@ -267,6 +268,11 @@ func (s *Store) entry(key string) *store.Entry {
 	return nil
 }
 
+func (s *Store) released(runID string) bool {
+	_, ok := s.finished[runID]
+	return ok
+}
+
 // Release implements store.Store.
 func (s *Store) Release(_ context.Context, runID string, ending store.Ending, mode effect.Mode) error {
 	stored := make([]json.RawMessage, len(ending.Effects))
@@ -284,13 +290,13 @@ func (s *Store) Release(_ context.Context, runID string, ending store.Ending, mo
 	}
 	at := slot{run.Workflow, run.Key}
 	switch {
-	case s.finished[runID]:
+	case s.released(runID):
 		return nil
 	case s.running[at] != runID:
 		return diag.Store(store.ErrInterrupted)
 	}
 	delete(s.running, at)
-	s.finished[runID] = true
+	s.finished[runID] = ending.Failed
 	for _, subject := range ending.Links {
 		s.link(subject, runID)
 	}
@@ -321,20 +327,20 @@ func (s *Store) Filed(_ context.Context, workflow, key string) ([]string, error)
 	// entries holds the lock while it asks, so the runs are safe to read here.
 	for _, e := range s.entries(func(e store.Entry) bool {
 		run, ok := s.runs[e.RunID]
-		return ok && run.Workflow == workflow && run.Key == key && e.Status == store.Applied && files(e.Effect)
+		return ok && run.Workflow == workflow && run.Key == key && e.Status == store.Applied && holds(e.Effect, effect.KindFile)
 	}) {
 		keys = append(keys, e.Key)
 	}
 	return keys, nil
 }
 
-// files reports whether a stored effect is a File, by the kind its JSON names.
-func files(stored json.RawMessage) bool {
+// holds reports whether a stored effect is of a kind, which its JSON names.
+func holds(stored json.RawMessage, kind effect.Kind) bool {
 	var kinds map[string]json.RawMessage
 	if json.Unmarshal(stored, &kinds) != nil {
 		return false
 	}
-	_, ok := kinds["File"]
+	_, ok := kinds[kind.String()]
 	return ok
 }
 
@@ -361,16 +367,57 @@ func (s *Store) Delivered(_ context.Context, key string) error {
 }
 
 // DeliveryFailed implements store.Store.
-func (s *Store) DeliveryFailed(_ context.Context, key, _ string, giveUp int) error {
+func (s *Store) DeliveryFailed(_ context.Context, key, _ string, retryAt time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e := s.entry(key); e != nil {
-		e.Attempts++
-		if e.Attempts >= giveUp {
-			e.Status = store.Failed
+	e := s.entry(key)
+	if e == nil || e.Status != store.Pending {
+		return nil
+	}
+	e.Attempts++
+	e.RetryAt = retryAt
+	if !retryAt.IsZero() {
+		return nil
+	}
+	e.Status = store.Failed
+	if run, ok := s.runs[e.RunID]; ok && holds(e.Effect, effect.KindAsk) {
+		at := slot{run.Workflow, run.Key}
+		traces := s.ledger[at]
+		for i, t := range slices.Backward(traces) {
+			if t.Kind == effect.KindAsk {
+				s.ledger[at] = slices.Delete(traces, i, i+1)
+				break
+			}
 		}
 	}
 	return nil
+}
+
+// Fruitless implements store.Store.
+func (s *Store) Fruitless(_ context.Context, workflow, key string) (time.Time, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pending[slot{workflow, key}] != nil {
+		return time.Time{}, false, nil
+	}
+	for _, st := range slices.Backward(s.started) {
+		if st.workflow != workflow || s.runs[st.run].Key != key {
+			continue
+		}
+		fruitless := s.finished[st.run]
+		for _, e := range s.outbox {
+			if e.RunID != st.run {
+				continue
+			}
+			done := e.Status == store.Applied && (holds(e.Effect, effect.KindPush) || holds(e.Effect, effect.KindFile) || holds(e.Effect, effect.KindAsk))
+			if done || e.Status == store.Pending {
+				return time.Time{}, false, nil
+			}
+			fruitless = fruitless || e.Status == store.Failed
+		}
+		return st.at, fruitless, nil
+	}
+	return time.Time{}, false, nil
 }
 
 // Recover implements store.Store.

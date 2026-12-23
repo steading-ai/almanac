@@ -2,6 +2,7 @@ package almanactest
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -64,6 +65,8 @@ func describeOutbox(w *world) {
 
 		first := w.deliver(rt)
 		gomega.Expect(first[0].Err).To(gomega.HaveOccurred())
+		gomega.Expect(w.deliver(rt)).To(gomega.BeEmpty(), "it waits before trying again")
+		w.clock.Advance(time.Minute)
 		second := w.deliver(rt)
 		gomega.Expect(second).To(gomega.HaveLen(1))
 		gomega.Expect(second[0].Err).NotTo(gomega.HaveOccurred())
@@ -80,6 +83,7 @@ func describeOutbox(w *world) {
 
 		for range runtime.MaxDeliveryAttempts {
 			w.deliver(rt)
+			w.clock.Advance(15 * time.Minute)
 		}
 		gomega.Expect(w.forge.Calls()).To(gomega.HaveLen(runtime.MaxDeliveryAttempts))
 		gomega.Expect(w.deliver(rt)).To(gomega.BeEmpty())

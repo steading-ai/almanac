@@ -251,7 +251,9 @@ func (readOnlyStore) Release(context.Context, string, store.Ending, effect.Mode)
 
 func (readOnlyStore) Delivered(context.Context, string) error { return refused() }
 
-func (readOnlyStore) DeliveryFailed(context.Context, string, string, int) error { return refused() }
+func (readOnlyStore) DeliveryFailed(context.Context, string, string, time.Time) error {
+	return refused()
+}
 
 func (readOnlyStore) Recover(context.Context, ...string) (int, error) { return 0, refused() }
 

@@ -104,24 +104,37 @@ func (q *Queries) Delivered(ctx context.Context, arg DeliveredParams) error {
 }
 
 const deliveryFailed = `-- name: DeliveryFailed :exec
-UPDATE outbox
-SET attempts = attempts + 1,
-    last_error = $1::text,
-    status = CASE WHEN attempts + 1 >= $2::integer THEN 'failed' ELSE status END
-WHERE key = $3 AND almanac = $4
+WITH entry AS (
+    UPDATE outbox
+    SET attempts = attempts + 1,
+        last_error = $1::text,
+        retry_at = $2,
+        status = CASE WHEN $2::timestamptz IS NULL THEN 'failed' ELSE status END
+    WHERE outbox.key = $3 AND outbox.almanac = $4 AND outbox.status = 'pending'
+    RETURNING run_id, status, effect
+)
+DELETE FROM ledger WHERE ctid = (
+    SELECT l.ctid FROM entry e
+    JOIN runs r ON r.id = e.run_id
+    JOIN ledger l ON l.almanac = r.almanac AND l.workflow = r.workflow AND l.key = r.key AND l.kind = 'Ask'
+    WHERE e.status = 'failed' AND e.effect -> 'Ask' IS NOT NULL
+    ORDER BY l.at DESC LIMIT 1
+)
 `
 
 type DeliveryFailedParams struct {
 	Reason  string
-	GiveUp  int32
+	RetryAt pgtype.Timestamptz
 	Key     string
 	Almanac string
 }
 
+// Counts a failure. Without a time to retry, it gives up, and forgets the trace of a question
+// nobody was asked. The key's next run waits for this one's effects, so that trace is the last.
 func (q *Queries) DeliveryFailed(ctx context.Context, arg DeliveryFailedParams) error {
 	_, err := q.db.Exec(ctx, deliveryFailed,
 		arg.Reason,
-		arg.GiveUp,
+		arg.RetryAt,
 		arg.Key,
 		arg.Almanac,
 	)
@@ -219,7 +232,7 @@ func (q *Queries) Filed(ctx context.Context, arg FiledParams) ([]string, error) 
 
 const finishRun = `-- name: FinishRun :one
 WITH finished AS (
-    UPDATE runs SET status = 'finished', finished_at = now()
+    UPDATE runs SET status = 'finished', finished_at = now(), failed = $3
     WHERE id = $1 AND almanac = $2 AND status = 'running'
     RETURNING id
 )
@@ -230,6 +243,7 @@ FROM runs r WHERE r.id = $1 AND r.almanac = $2
 type FinishRunParams struct {
 	RunID   string
 	Almanac string
+	Failed  bool
 }
 
 type FinishRunRow struct {
@@ -242,7 +256,7 @@ type FinishRunRow struct {
 // Ends a run if it is running, and says what it was before and whether this ended it. No row
 // means this almanac has no such run.
 func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (FinishRunRow, error) {
-	row := q.db.QueryRow(ctx, finishRun, arg.RunID, arg.Almanac)
+	row := q.db.QueryRow(ctx, finishRun, arg.RunID, arg.Almanac, arg.Failed)
 	var i FinishRunRow
 	err := row.Scan(
 		&i.Workflow,
@@ -251,6 +265,40 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (FinishRun
 		&i.Ended,
 	)
 	return i, err
+}
+
+const fruitless = `-- name: Fruitless :one
+SELECT r.started_at FROM runs r
+WHERE r.seq = (
+    SELECT max(l.seq) FROM runs l
+    WHERE l.almanac = $1 AND l.workflow = $2 AND l.key = $3
+  )
+  AND r.status = 'finished'
+  AND (r.failed OR EXISTS (SELECT 1 FROM outbox o WHERE o.run_id = r.id AND o.status = 'failed'))
+  AND NOT EXISTS (
+    SELECT 1 FROM outbox o
+    WHERE o.run_id = r.id AND (o.status = 'pending' OR (o.status = 'applied' AND (
+      o.effect -> 'Push' IS NOT NULL OR o.effect -> 'File' IS NOT NULL OR o.effect -> 'Ask' IS NOT NULL
+    )))
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM pending p
+    WHERE p.almanac = r.almanac AND p.workflow = r.workflow AND p.key = r.key
+  )
+`
+
+type FruitlessParams struct {
+	Almanac  string
+	Workflow string
+	Key      string
+}
+
+// When a key's last run started, if it came to nothing and nothing is under way or waiting.
+func (q *Queries) Fruitless(ctx context.Context, arg FruitlessParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, fruitless, arg.Almanac, arg.Workflow, arg.Key)
+	var started_at time.Time
+	err := row.Scan(&started_at)
+	return started_at, err
 }
 
 const held = `-- name: Held :many
@@ -449,7 +497,7 @@ func (q *Queries) NextClaimable(ctx context.Context, arg NextClaimableParams) (N
 }
 
 const outbox = `-- name: Outbox :many
-SELECT key, run_id, effect, status, attempts FROM outbox
+SELECT key, run_id, effect, status, attempts, retry_at FROM outbox
 WHERE almanac = $1 AND run_id = $2::text
 ORDER BY seq
 `
@@ -465,6 +513,7 @@ type OutboxRow struct {
 	Effect   json.RawMessage
 	Status   string
 	Attempts int32
+	RetryAt  pgtype.Timestamptz
 }
 
 func (q *Queries) Outbox(ctx context.Context, arg OutboxParams) ([]OutboxRow, error) {
@@ -482,6 +531,7 @@ func (q *Queries) Outbox(ctx context.Context, arg OutboxParams) ([]OutboxRow, er
 			&i.Effect,
 			&i.Status,
 			&i.Attempts,
+			&i.RetryAt,
 		); err != nil {
 			return nil, err
 		}
@@ -837,7 +887,7 @@ func (q *Queries) Trip(ctx context.Context, arg TripParams) (int64, error) {
 }
 
 const undelivered = `-- name: Undelivered :many
-SELECT key, run_id, effect, status, attempts FROM outbox
+SELECT key, run_id, effect, status, attempts, retry_at FROM outbox
 WHERE almanac = $1 AND status = 'pending'
 ORDER BY created_at, run_id, seq
 `
@@ -848,6 +898,7 @@ type UndeliveredRow struct {
 	Effect   json.RawMessage
 	Status   string
 	Attempts int32
+	RetryAt  pgtype.Timestamptz
 }
 
 func (q *Queries) Undelivered(ctx context.Context, almanac string) ([]UndeliveredRow, error) {
@@ -865,6 +916,7 @@ func (q *Queries) Undelivered(ctx context.Context, almanac string) ([]Undelivere
 			&i.Effect,
 			&i.Status,
 			&i.Attempts,
+			&i.RetryAt,
 		); err != nil {
 			return nil, err
 		}

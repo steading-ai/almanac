@@ -64,9 +64,17 @@ type Store interface {
 	// Delivered marks an effect applied. Marking it again changes nothing.
 	Delivered(ctx context.Context, key string) error
 
-	// DeliveryFailed counts a failed attempt to apply an effect. At giveUp
-	// attempts the effect is Failed and stops being retried.
-	DeliveryFailed(ctx context.Context, key, reason string, giveUp int) error
+	// DeliveryFailed counts a failed attempt to apply an effect, which is not
+	// to be tried again before retryAt. A zero retryAt gives up: the effect is
+	// Failed. Giving up on a question also forgets its trace, because nobody
+	// was asked.
+	DeliveryFailed(ctx context.Context, key, reason string, retryAt time.Time) error
+
+	// Fruitless is when a key's last run started, and whether it came to
+	// nothing: it failed, or an effect of it was given up on and no push, filed
+	// work or question of it was applied. It is false while the run is under
+	// way, has effects to deliver, or has an event waiting behind it.
+	Fruitless(ctx context.Context, workflow, key string) (time.Time, bool, error)
 
 	// Recover requeues the runs left running by a crash or a lost claim, and
 	// not those in except, which are being worked. A newer event already
@@ -206,6 +214,8 @@ type Ending struct {
 	Effects []json.RawMessage
 	// Traces are what those effects do to the run's key.
 	Traces []Trace
+	// Failed is whether the run failed, so its work is still to do.
+	Failed bool
 }
 
 // Trace is something Almanac did to a key. A webhook does not say what caused
@@ -290,6 +300,8 @@ type Entry struct {
 	Effect   json.RawMessage
 	Status   Status
 	Attempts int
+	// RetryAt is when it may be tried again. Zero is at once.
+	RetryAt time.Time
 }
 
 // Status is where an outbox entry is in delivery.

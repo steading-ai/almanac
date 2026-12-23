@@ -15,7 +15,8 @@ import (
 type Backfill struct {
 	Found  int `json:"found"`
 	Queued int `json:"queued"`
-	// Unchanged were already seen, so nothing about them has changed since the last scan.
+	// Unchanged were already seen, so nothing about them has changed since the last scan. One
+	// whose run came to nothing is queued again instead, a bounded number of times.
 	Unchanged int `json:"unchanged"`
 	// Rejected did not parse. These should be looked at: a subject here is being missed.
 	Rejected int `json:"rejected"`
@@ -45,7 +46,7 @@ func (r *Runtime) Backfill(ctx context.Context, repo *hostile.Slug) (Backfill, e
 		}
 		for _, event := range found {
 			report.Found++
-			ingest, err := r.Ingest(ctx, Envelope{
+			ingest, err := r.ingestScanned(ctx, Envelope{
 				Source:     "scan",
 				DeliveryID: event.DeliveryID,
 				Kind:       event.Kind,
@@ -66,6 +67,19 @@ func (r *Runtime) Backfill(ctx context.Context, repo *hostile.Slug) (Backfill, e
 		}
 	}
 	return report, nil
+}
+
+// ingestScanned ingests what a scan found, again if it was seen and came to nothing.
+func (r *Runtime) ingestScanned(ctx context.Context, e Envelope) (store.Ingest, error) {
+	admission, err := r.admission(ctx, e)
+	if err != nil {
+		return "", err
+	}
+	ingest, err := r.store.Admit(ctx, e.Source, e.DeliveryID, admission)
+	if err != nil || ingest != store.Duplicate {
+		return ingest, err
+	}
+	return r.rescan(ctx, e, admission)
 }
 
 // Tick runs a scheduled sweep and scan if one is due, and reports whether it did. Call it

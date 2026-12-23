@@ -35,8 +35,6 @@ const (
 	LedgerWindow = 2 * time.Hour
 	// BudgetWindow is what a workflow's runs per hour, and every budget, are measured over.
 	BudgetWindow = time.Hour
-	// MaxDeliveryAttempts is how many times an effect is tried before it is marked failed.
-	MaxDeliveryAttempts = 5
 )
 
 // Runtime runs one almanac's workflows. Its methods are safe to call concurrently.

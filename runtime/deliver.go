@@ -20,9 +20,11 @@ type Delivery struct {
 }
 
 // Deliver applies recorded effects, oldest first, and only in live mode: a dry run applies
-// nothing, whatever its store holds. A failure leaves an effect to be retried by a later call,
-// up to MaxDeliveryAttempts. Only the holder of the lease applies an effect. Providers receive a stable key, so a crash between applying an
-// effect and marking it delivered changes nothing when it is applied again.
+// nothing, whatever its store holds. Only the holder of the lease applies an effect. A failure
+// leaves an effect to be retried by a later call, after a pause that grows, until it has failed
+// MaxDeliveryAttempts times, or MaxRefusedAttempts if its provider refuses it. Providers
+// receive a stable key, so a crash between applying an effect and marking it delivered changes
+// nothing when it is applied again.
 func (r *Runtime) Deliver(ctx context.Context) ([]Delivery, error) {
 	if r.mode != effect.Live {
 		return nil, nil
@@ -37,6 +39,9 @@ func (r *Runtime) Deliver(ctx context.Context) ([]Delivery, error) {
 	}
 	report := make([]Delivery, 0, len(entries))
 	for _, entry := range entries {
+		if entry.RetryAt.After(r.clock.Now()) {
+			continue
+		}
 		now, err := r.term(ctx)
 		if err != nil {
 			return report, err
@@ -54,7 +59,7 @@ func (r *Runtime) Deliver(ctx context.Context) ([]Delivery, error) {
 			if applied == nil {
 				return r.store.Delivered(ctx, entry.Key)
 			}
-			return r.store.DeliveryFailed(ctx, entry.Key, applied.Error(), MaxDeliveryAttempts)
+			return r.store.DeliveryFailed(ctx, entry.Key, applied.Error(), retryAt(r.clock.Now(), entry.Attempts+1, applied))
 		})
 		if err != nil {
 			return report, err
@@ -70,7 +75,7 @@ func (r *Runtime) apply(ctx context.Context, entry store.Entry) error {
 	key := entry.Key
 	var planned effect.Planned
 	if err := json.Unmarshal(entry.Effect, &planned); err != nil {
-		return fmt.Errorf("%s: the stored effect cannot be read, so it is not applied: %w", key, err)
+		return fmt.Errorf("%s: %w, so it is not applied: %w", key, errUnreadable, err)
 	}
 	switch {
 	case planned.Await != nil:
@@ -110,7 +115,7 @@ func (r *Runtime) apply(ctx context.Context, entry store.Entry) error {
 		}
 		return tracker.Resolve(ctx, key, closing)
 	}
-	return fmt.Errorf("%s: the stored effect holds no effect", key)
+	return fmt.Errorf("%s: %w: it holds no effect", key, errUnreadable)
 }
 
 // closing is what entry's Resolve closes, as a tracker receives it. Filed work is looked up as
