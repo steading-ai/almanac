@@ -14,6 +14,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -50,6 +51,7 @@ type Runtime struct {
 	mode      effect.Mode
 	readOnly  bool
 	store     store.Store
+	lease     store.Lease
 	clock     clock.Clock
 	log       *slog.Logger
 
@@ -162,10 +164,22 @@ func (r *Runtime) Ping(ctx context.Context) error {
 	return err
 }
 
-// Recover requeues every run marked running, and returns how many. Only a daemon starting up
-// may call it: a command beside a live daemon would requeue the runs it has under way, and they
-// would run twice.
-func (r *Runtime) Recover(ctx context.Context) (int, error) { return r.store.Recover(ctx) }
+// Recover requeues every run marked running, and returns how many. With a lease, it recovers
+// nothing unless this process holds it and no other could still be working a run. Only a daemon
+// starting up may call it.
+func (r *Runtime) Recover(ctx context.Context) (int, error) {
+	if r.lease != nil {
+		if _, err := r.term(ctx); errors.Is(err, ErrHeldElsewhere) {
+			return 0, nil
+		} else if err != nil {
+			return 0, err
+		}
+		if alone, err := r.lease.Alone(ctx); err != nil || !alone {
+			return 0, err
+		}
+	}
+	return r.store.Recover(ctx)
+}
 
 // RunsFor is the runs linked to a subject, oldest first.
 func (r *Runtime) RunsFor(ctx context.Context, subject workflow.Subject) ([]string, error) {

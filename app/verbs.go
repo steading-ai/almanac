@@ -90,14 +90,17 @@ func (s Setting) OpenStore(ctx context.Context, mode effect.Mode) (st store.Stor
 	return postgres.New(pool, mode.Scope(s.Name)), pool.Close, nil
 }
 
-// opened is a runtime set up for one invocation, and the database it uses, if any.
+// opened is a runtime set up for one invocation, and the database it uses and its lease there,
+// if any.
 type opened struct {
-	rt   *runtime.Runtime
-	pool *pgxpool.Pool
+	rt    *runtime.Runtime
+	pool  *pgxpool.Pool
+	lease *postgres.Lease
 }
 
 func (o opened) close() {
 	if o.pool != nil {
+		o.lease.Close()
 		o.pool.Close()
 	}
 }
@@ -125,15 +128,18 @@ func (v *verbs) open(ctx context.Context, logger *slog.Logger) (opened, error) {
 		runtime.WithLogger(logger),
 	}
 	var pool *pgxpool.Pool
+	var lease *postgres.Lease
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		// A pool connects when first used, so nothing reaches the database before Validate.
 		pool, err = pgxpool.New(ctx, url)
 		if err != nil {
 			return opened{}, diag.Store(err)
 		}
-		options = append(options, runtime.WithStore(postgres.New(pool, switches.Mode.Scope(v.a.Name))))
+		scope := switches.Mode.Scope(v.a.Name)
+		lease = postgres.NewLease(pool, scope)
+		options = append(options, runtime.WithStore(postgres.New(pool, scope)), runtime.WithLease(lease))
 	}
-	o := opened{rt: runtime.New(workflows, set, options...), pool: pool}
+	o := opened{rt: runtime.New(workflows, set, options...), pool: pool, lease: lease}
 	if err := o.rt.Validate(); err != nil {
 		o.close()
 		return opened{}, err
@@ -168,7 +174,8 @@ func (v *verbs) check(cmd *cobra.Command, _ []string) error {
 	})
 }
 
-// backfill runs every workflow's scan once, then runs what it found.
+// backfill runs every workflow's scan once, then runs what it found, or leaves that to the
+// process holding the lease.
 func (v *verbs) backfill(cmd *cobra.Command, args []string) error {
 	var repo *hostile.Slug
 	if v.repo != "" {
@@ -203,9 +210,11 @@ func (v *verbs) backfill(cmd *cobra.Command, args []string) error {
 	if settled.held > 0 {
 		lines = append(lines, fmt.Sprintf("%d event(s) held by a run budget, resuming as the hourly window opens", settled.held))
 	}
-	return v.out.say(strings.Join(lines, "\n"), map[string]any{
-		"backfill": report, "held": settled.held, "outcomes": settled.outcomes,
-	})
+	result := map[string]any{"backfill": report, "held": settled.held, "outcomes": settled.outcomes}
+	if settled.elsewhere {
+		result["elsewhere"] = true
+	}
+	return v.out.say(strings.Join(lines, "\n"), result)
 }
 
 // simulate sends a file through the production path as an event of a kind.
@@ -242,6 +251,9 @@ func (v *verbs) simulate(cmd *cobra.Command, args []string) error {
 	why, nothing := whyNothingRan(ingest, kind)
 	human := strings.Join(append([]string{"simulate: " + string(ingest)}, settled.lines()...), "\n")
 	result := map[string]any{"simulate": ingest, "why": nil, "outcomes": settled.outcomes}
+	if settled.elsewhere {
+		result["elsewhere"] = true
+	}
 	if nothing {
 		human = fmt.Sprintf("simulate: %s: %s", ingest, why)
 		result["why"] = why

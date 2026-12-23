@@ -95,8 +95,11 @@ func (a *Almanac) daemon(ctx context.Context, stderr io.Writer, dryRun bool) err
 	}
 	defer pool.Close()
 	scope := switches.Mode.Scope(a.Name)
+	lease := postgres.NewLease(pool, scope)
+	defer lease.Close()
 	rt := runtime.New(workflows, set,
 		runtime.WithStore(postgres.New(pool, scope)),
+		runtime.WithLease(lease),
 		runtime.Switched(switches),
 		runtime.Tightened(cfg.Tighten(a.limits())),
 		runtime.WithLogger(logger),

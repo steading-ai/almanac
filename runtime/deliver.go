@@ -21,11 +21,15 @@ type Delivery struct {
 
 // Deliver applies recorded effects, oldest first, and only in live mode: a dry run applies
 // nothing, whatever its store holds. A failure leaves an effect to be retried by a later call,
-// up to MaxDeliveryAttempts. Providers receive a stable key, so a crash between applying an
+// up to MaxDeliveryAttempts. Only the holder of the lease applies an effect. Providers receive a stable key, so a crash between applying an
 // effect and marking it delivered changes nothing when it is applied again.
 func (r *Runtime) Deliver(ctx context.Context) ([]Delivery, error) {
 	if r.mode != effect.Live {
 		return nil, nil
+	}
+	term, err := r.term(ctx)
+	if err != nil {
+		return nil, err
 	}
 	entries, err := r.store.Undelivered(ctx)
 	if err != nil {
@@ -33,11 +37,20 @@ func (r *Runtime) Deliver(ctx context.Context) ([]Delivery, error) {
 	}
 	report := make([]Delivery, 0, len(entries))
 	for _, entry := range entries {
+		now, err := r.term(ctx)
+		if err != nil {
+			return report, err
+		}
+		if now != term {
+			// Another process may have delivered from this list in between, so read it again.
+			rest, err := r.Deliver(ctx)
+			return append(report, rest...), err
+		}
 		applied := r.apply(ctx, entry)
 		if errors.Is(applied, store.ErrUnavailable) {
 			return report, applied
 		}
-		err := r.persist(ctx, func(ctx context.Context) error {
+		err = r.persist(ctx, func(ctx context.Context) error {
 			if applied == nil {
 				return r.store.Delivered(ctx, entry.Key)
 			}

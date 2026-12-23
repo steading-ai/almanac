@@ -74,7 +74,7 @@ The Go binaries read the same `almanac.toml` keys and `ALMANAC_*` variables, wit
 | `ALMANAC_BROKER_LISTEN` | Defaults to `127.0.0.1:8789`, and is loopback only in the same way. |
 | `ALMANAC_READ_ONLY` | Anything except unset, empty or `0` is read-only, so a typo can only make an almanac do less. A read-only command is a dry run whatever `ALMANAC_MODE` says, refuses every write to a forge, tracker or sweep, and calls no classifier or agent: a run that reaches one fails there, recording how far it got. It still keeps its own rows, under the dry-run scope. |
 | `ALMANAC_MODE` | `live` applies effects, and anything else is a dry run, as before. `--dry-run` always wins, on `run`, `backfill` and `simulate`. |
-| `DATABASE_URL` | Required by `run`. `backfill`, `simulate` and `check` use it when it is set, and `backfill` and `simulate` hold state in memory without it. The broker and every almanac share one database. |
+| `DATABASE_URL` | Required by `run`. `backfill`, `simulate` and `check` use it when it is set, and `backfill` and `simulate` hold state in memory without it. The broker and every almanac share one database. An almanac holds a session advisory lock in it so that one process at a time runs and delivers, so the URL must reach PostgreSQL directly, or through a pooler in session mode. |
 | `ALMANAC_WEBHOOK_SECRET`, `DATABASE_URL` for the broker | An empty value is refused like an unset one. |
 
 An almanac keeps its rows, and its cursor in the deliveries log, under its binary's name, such as `almanac-renovate`. A dry run keeps them under the name with `.dry-run` after it, so that what a dry run has seen never stands in for work a live run still has to do. A new cursor starts at the end of the log: history is `backfill`'s job.

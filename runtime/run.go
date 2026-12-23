@@ -78,7 +78,8 @@ func (allowDeclared) Review(_ context.Context, _ string, actions []effect.Summar
 }
 
 // Drain runs claimable work until none is left, running independent keys concurrently, up to
-// the concurrency limit. It returns every outcome, in no particular order.
+// the concurrency limit. It returns every outcome, in no particular order. If another process
+// takes the lease, runs under way finish and their effects are that process's to deliver.
 func (r *Runtime) Drain(ctx context.Context) ([]Outcome, error) {
 	var (
 		mu       sync.Mutex
@@ -139,6 +140,9 @@ func (r *Runtime) budgets() []store.Budget {
 func (r *Runtime) work(ctx context.Context, budgets []store.Budget, report func(Outcome)) error {
 	for !r.stopped.Load() {
 		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, err := r.term(ctx); err != nil {
 			return err
 		}
 		claim, err := r.store.Claim(ctx, store.ClaimRequest{

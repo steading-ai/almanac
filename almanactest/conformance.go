@@ -56,6 +56,7 @@ func Conformance(fresh storetest.Fresh) {
 	ginkgo.Describe("runs", func() { describeRuns(w) })
 	ginkgo.Describe("start-up", func() { describeStartup(w) })
 	ginkgo.Describe("the outbox", func() { describeOutbox(w) })
+	ginkgo.Describe("the lease", func() { describeLease(w) })
 	ginkgo.Describe("modes", func() { describeModes(w) })
 	ginkgo.Describe("scans", func() { describeScans(w) })
 }

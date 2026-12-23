@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -55,15 +56,19 @@ type settled struct {
 	outcomes []Shown
 	// held is how many keys a tripped budget holds.
 	held int
+	// elsewhere is whether another process holds the lease, and runs what was queued.
+	elsewhere bool
 }
 
-// settle runs and applies everything queued, and reports each outcome.
+// settle runs and applies everything queued, and reports each outcome. It leaves that to the
+// process holding the lease, such as a daemon, if there is one.
 func settle(ctx context.Context, rt *runtime.Runtime) (settled, error) {
 	outcomes, err := rt.Settle(ctx)
-	if err != nil {
+	elsewhere := errors.Is(err, runtime.ErrHeldElsewhere)
+	if err != nil && !elsewhere {
 		return settled{}, err
 	}
-	s := settled{outcomes: make([]Shown, 0, len(outcomes))}
+	s := settled{outcomes: make([]Shown, 0, len(outcomes)), elsewhere: elsewhere}
 	for _, outcome := range outcomes {
 		shown := Shown{Outcome: outcome}
 		switch outcome.Result {
@@ -87,6 +92,9 @@ func (s settled) lines() []string {
 	lines := make([]string, len(s.outcomes))
 	for i, outcome := range s.outcomes {
 		lines[i] = outcome.String()
+	}
+	if s.elsewhere {
+		lines = append(lines, runtime.ErrHeldElsewhere.Error())
 	}
 	return lines
 }

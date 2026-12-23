@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/internal/pgtest"
 	"github.com/ivy/almanac/providers"
+	"github.com/ivy/almanac/runtime"
 )
 
 // syncBuffer is output written from more than one goroutine.
@@ -231,11 +233,34 @@ var _ = Describe("run", func() {
 				logged(ctx, log, fmt.Sprintf("d%d", i), opened, pull(i+1))
 			}
 			Eventually(w.tracker.Calls).WithTimeout(10*time.Second).ShouldNot(BeEmpty(), "the daemon is asking")
-			Expect(execute(a, "backfill").code).To(Equal(0))
+			beside := execute(a, "--format", "json", "backfill")
+			Expect(beside.code).To(Equal(0))
+			Expect(decoded(beside.stdout)).To(And(HaveKeyWithValue("elsewhere", true), HaveKeyWithValue("outcomes", BeEmpty())))
 
 			Eventually(w.tracker.Filed).WithTimeout(10 * time.Second).Should(HaveLen(pulls))
 			Expect(d.stop()).To(Equal(0))
 			Expect(w.tracker.Calls()).To(HaveLen(pulls), "each question was asked once")
+		})
+
+		It("runs what backfill and simulate queue beside it, without disturbing the run under way", func() {
+			setenv("ALMANAC_MODE", "live")
+			gated := almanactest.Replying(okReply).Gated()
+			w.answering(gated)
+			a := w.almanac(holding)
+			d := start(a)
+			healthy(address)
+			logged(ctx, log, "d1", opened, pull(1))
+			Eventually(gated.Calls).WithTimeout(10*time.Second).Should(Equal(1), "a run is under way")
+
+			simulated := execute(a, "simulate", opened, fixture(pull(2)))
+			Expect(simulated.code).To(Equal(0))
+			Expect(simulated.stdout).To(Equal("simulate: queued\n" + runtime.ErrHeldElsewhere.Error() + "\n"))
+			gated.Release()
+			Eventually(gated.Calls).WithTimeout(10*time.Second).Should(Equal(2), "the daemon runs what simulate queued")
+			gated.Release()
+			Eventually(func() int { return strings.Count(d.stderr.String(), `"msg":"run finished"`) }).WithTimeout(10 * time.Second).Should(Equal(2))
+			Expect(d.stop()).To(Equal(0))
+			Expect(gated.Calls()).To(Equal(2), "neither run was repeated")
 		})
 
 		It("refuses a port another process holds", func() {

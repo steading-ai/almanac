@@ -44,6 +44,8 @@ curl -f http://127.0.0.1:8787/readyz
 ```
 
 The Go almanac of the rewrite answers on `127.0.0.1:8790/healthz`, and its broker on `127.0.0.1:8789/readyz`. A Go almanac's `/healthz` answers `503` until it has reached its database, and while it has lost it. A run that meets a lost database waits for it and finishes when it returns, without a restart, and `/healthz` answers `503` while one waits.
+
+Two Go processes of one almanac never both act. The second takes deliveries and scans, logs `leaving runs and deliveries to another process`, and takes over within a minute or so of the first going away.
 The daemon also scans its repositories on a schedule, every 15 minutes unless configured longer, and logs `scheduled scan finished` each time, with how many pull requests it found and how long the scan took. A gap longer than the interval plus the last scan's duration means scanning has stopped.
 
 ## When it reports an error

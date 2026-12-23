@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -219,6 +220,12 @@ func (d *Daemon) follow(following, work context.Context) {
 	settle := func(context.Context) error {
 		d.Health.Set(true)
 		_, err := d.Runtime.Settle(work)
+		if errors.Is(err, runtime.ErrHeldElsewhere) {
+			// Whatever is queued is that process's to run, unless it goes away: ask again when the
+			// log next wakes.
+			d.Logger.Info("leaving runs and deliveries to another process", "reason", err)
+			err = nil
+		}
 		if err == nil {
 			wait = d.Backoff.First
 		}
