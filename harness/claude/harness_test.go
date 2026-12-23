@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -149,11 +150,12 @@ var _ = Describe("The Claude harness, with a scripted CLI", func() {
 		Expect(err).NotTo(HaveOccurred())
 		var names []string
 		for line := range strings.Lines(string(env)) {
-			name, _, _ := strings.Cut(line, "=")
-			names = append(names, name)
+			// The shell running the script adds these itself, and which ones depends on the shell.
+			if name, _, _ := strings.Cut(line, "="); !slices.Contains([]string{"PWD", "OLDPWD", "SHLVL", "_"}, name) {
+				names = append(names, name)
+			}
 		}
-		// The shell running the script adds PWD, SHLVL and _ itself.
-		Expect(names).To(ConsistOf("PATH", "HOME", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "PWD", "SHLVL", "_"))
+		Expect(names).To(ConsistOf("PATH", "HOME", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"))
 		Expect(string(env)).To(ContainSubstring("ANTHROPIC_API_KEY=key\n"))
 		Expect(string(env)).NotTo(ContainSubstring("canary"))
 		Expect(string(env)).NotTo(ContainSubstring("operator-token"))

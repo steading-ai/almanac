@@ -120,7 +120,9 @@ go-lint:
 	golangci-lint run ./...
 	@if [ -d tools/hostilevet ]; then go build -o bin/hostilevet ./tools/hostilevet && go vet -vettool=$(CURDIR)/bin/hostilevet ./...; fi
 
+# hostilevet's specs load packages with the module proxy off, so every module must be here first.
 go-test:
+	go mod download
 	$(GINKGO) --label-filter='!db && !sandbox && !e2e'
 
 go-test-db:
