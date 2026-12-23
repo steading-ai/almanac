@@ -101,8 +101,10 @@ var _ = Describe("The Claude harness, with a scripted CLI", func() {
 
 	It("kills what the CLI started when it kills the CLI", func(ctx SpecContext) {
 		pidFile := filepath.Join(dir, "child")
-		config := fakeCLI(dir, "sleep 30 &\necho $! > "+pidFile+"\nwait")
-		config.Timeout = 2 * time.Second
+		// It passes its token budget only once the child runs, so nothing races a slow start.
+		event := jsonLine(map[string]any{"type": "assistant", "message": map[string]any{"usage": map[string]any{"input_tokens": 200}}})
+		config := fakeCLI(dir, "sleep 30 &\necho $! > "+pidFile+"\necho '"+event+"'\nwait")
+		config.TokenBudget = 100
 		_, err := readWith(ctx, config)
 		Expect(errors.Is(err, claude.ErrKilled)).To(BeTrue(), "%v", err)
 		written, err := os.ReadFile(pidFile)
