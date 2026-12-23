@@ -224,6 +224,43 @@ var _ = Describe("The daemon", Label("db"), func() {
 			Equal([]almanactest.Status{{On: held, State: effect.Success}}), "the delivery logged during the outage ran")
 	})
 
+	It("is healthy once it follows the log again, though the store was still down when it asked", func() {
+		// The cursor and the runtime reach the database by ways of their own, so that while both
+		// are down only the daemon's own question of the store arrives at toStore.
+		toLog, toStore := newProxy(url), newProxy(url)
+		DeferCleanup(toLog.close)
+		DeferCleanup(toStore.close)
+		through, err := deliveries.Connect(ctx, toLog.url)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(through.Close)
+		c, err := through.Cursor(ctx, "daemon")
+		Expect(err).NotTo(HaveOccurred())
+		c.Poll = 50 * time.Millisecond
+
+		health := &app.Health{}
+		DeferCleanup(running(&app.Daemon{
+			Runtime: liveRuntime(ctx, toStore.url, "daemon", &almanactest.FakeForge{}, almanactest.Replying(okReply)),
+			Cursor:  c, Health: health, Logger: logger(),
+			Backoff: app.Backoff{First: 50 * time.Millisecond, Longest: 100 * time.Millisecond},
+		}))
+		Eventually(health.Healthy).Should(BeTrue())
+
+		toStore.down()
+		toLog.down()
+		Eventually(health.Healthy).WithTimeout(10*time.Second).Should(BeFalse(), "the outage is noticed")
+		// A question is refused, and the outage ends before the log is next read. The first few
+		// rounds of the outage use up the connections that died with it: one left in the
+		// cursor's pool would fail that read, and the daemon would ask again.
+		var refusals atomic.Int32
+		toStore.refusing(func() {
+			if refusals.Add(1) == 4 {
+				toLog.up()
+				toStore.up()
+			}
+		})
+		Eventually(health.Healthy).WithTimeout(10*time.Second).Should(BeTrue(), "recovered")
+	})
+
 	It("two almanacs both see a delivery, and only a matching one acts", func() {
 		a, b := cursor("a"), cursor("b")
 		forge := &almanactest.FakeForge{}
@@ -278,6 +315,7 @@ type proxy struct {
 	listener net.Listener
 	target   string
 	isUp     atomic.Bool
+	refused  atomic.Pointer[func()]
 	mu       sync.Mutex
 	conns    []net.Conn
 }
@@ -303,6 +341,9 @@ func (p *proxy) serve() {
 			return
 		}
 		if !p.isUp.Load() {
+			if then := p.refused.Load(); then != nil {
+				(*then)()
+			}
 			_ = inbound.Close()
 			continue
 		}
@@ -336,6 +377,9 @@ func (p *proxy) down() {
 }
 
 func (p *proxy) up() { p.isUp.Store(true) }
+
+// refusing calls then each time the proxy refuses a connection, before it closes it.
+func (p *proxy) refusing(then func()) { p.refused.Store(&then) }
 
 func (p *proxy) close() {
 	p.down()

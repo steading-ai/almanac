@@ -201,12 +201,18 @@ func (d *Daemon) defaults() {
 func (d *Daemon) follow(following, work context.Context) {
 	handle := Consume(d.Runtime, d.Logger)
 	take := func(_ context.Context, logged deliveries.Logged) error { return handle(work, logged) }
+	wait := d.Backoff.First
+	// Settling follows a read of the whole log, which is what shows that a lost store is back:
+	// the ping below may have come too early to see it.
 	settle := func(context.Context) error {
+		d.Health.Set(true)
 		_, err := d.Runtime.Settle(work)
+		if err == nil {
+			wait = d.Backoff.First
+		}
 		return err
 	}
 	d.Health.Set(true)
-	wait := d.Backoff.First
 	for {
 		err := d.Cursor.Follow(following, take, settle)
 		if err == nil || following.Err() != nil {
