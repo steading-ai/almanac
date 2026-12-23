@@ -19,6 +19,8 @@ var boundaries = []string{
 	"github.com/ivy/almanac/patch",
 	// Writes to GitHub: an issue body quoted as inert text, and a checked patch pushed.
 	"github.com/ivy/almanac/github",
+	// Writes to skift: a node body quoted as inert text, and labelled untrusted-input.
+	"github.com/ivy/almanac/skift",
 }
 
 // mayReveal reports whether the package at path may import hostile/reveal.

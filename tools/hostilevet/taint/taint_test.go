@@ -41,6 +41,7 @@ var _ = Describe("hostilevet", func() {
 	It("lets only the listed boundaries reveal hostile text", func() {
 		Expect(taint.MayReveal("github.com/ivy/almanac/github")).To(BeTrue())
 		Expect(taint.MayReveal("github.com/ivy/almanac/patch")).To(BeTrue())
+		Expect(taint.MayReveal("github.com/ivy/almanac/skift")).To(BeTrue())
 		Expect(taint.MayReveal("github.com/ivy/almanac/github_test")).To(BeTrue())
 		Expect(taint.MayReveal("github.com/ivy/almanac/github/events")).To(BeFalse())
 		Expect(taint.MayReveal("github.com/ivy/almanac/workflow")).To(BeFalse())

@@ -12,6 +12,7 @@ import (
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/hostile"
 	"github.com/ivy/almanac/hostile/reveal"
+	"github.com/ivy/almanac/internal/fence"
 )
 
 // label marks every issue Almanac files, so a retry looks only among them.
@@ -207,7 +208,7 @@ func (t *Issues) close(ctx context.Context, key string, closing effect.Closing, 
 		return err
 	}
 	if !carries(comments, mark) {
-		text := "Closing on this evidence:\n\n" + quoted(hostile.New(closing.Evidence)) + "\n\n" + mark + "\n"
+		text := "Closing on this evidence:\n\n" + fence.Text(closing.Evidence) + "\n\n" + mark + "\n"
 		if err := t.client.write(ctx, http.MethodPost, thread+"/comments", map[string]string{"body": text}, nil); err != nil {
 			return err
 		}
@@ -215,17 +216,5 @@ func (t *Issues) close(ctx context.Context, key string, closing effect.Closing, 
 	return t.client.write(ctx, http.MethodPatch, thread, map[string]string{"state": "closed", "state_reason": "completed"}, nil)
 }
 
-// quoted shows hostile text as inert code. The fence is longer than any run of backticks in
-// the text, so the text cannot close it, and mentions and markup inside it do nothing.
-func quoted(body hostile.Of[string]) string {
-	text := reveal.Value(body)
-	if text == "" {
-		return ""
-	}
-	longest := 0
-	for run := range strings.FieldsFuncSeq(text, func(r rune) bool { return r != '`' }) {
-		longest = max(longest, len(run))
-	}
-	fence := strings.Repeat("`", max(longest, 2)+1)
-	return fence + "text\n" + text + "\n" + fence
-}
+// quoted shows hostile text as inert code.
+func quoted(body hostile.Of[string]) string { return fence.Text(reveal.Value(body)) }
