@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -12,6 +13,8 @@ import (
 
 func TestAlmanacBroker(t *testing.T) {
 	RegisterFailHandler(Fail)
+	// macOS scans a new binary the first time it runs, which can take longer than Gomega's second.
+	SetDefaultEventuallyTimeout(10 * time.Second)
 	RunSpecs(t, "almanac-broker Suite")
 }
 

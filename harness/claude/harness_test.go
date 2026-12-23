@@ -6,7 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -99,15 +101,15 @@ var _ = Describe("The Claude harness, with a scripted CLI", func() {
 	It("kills what the CLI started when it kills the CLI", func(ctx SpecContext) {
 		pidFile := filepath.Join(dir, "child")
 		config := fakeCLI(dir, "sleep 30 &\necho $! > "+pidFile+"\nwait")
-		config.Timeout = 500 * time.Millisecond
+		config.Timeout = 2 * time.Second
 		_, err := readWith(ctx, config)
 		Expect(errors.Is(err, claude.ErrKilled)).To(BeTrue(), "%v", err)
-		pid, err := os.ReadFile(pidFile)
+		written, err := os.ReadFile(pidFile)
 		Expect(err).NotTo(HaveOccurred())
-		Eventually(func() bool {
-			_, err := os.Stat("/proc/" + strings.TrimSpace(string(pid)))
-			return os.IsNotExist(err)
-		}).Should(BeTrue(), "the CLI's child outlived it")
+		pid, err := strconv.Atoi(strings.TrimSpace(string(written)))
+		Expect(err).NotTo(HaveOccurred())
+		// Signal 0 reaches a process that exists and does nothing to it.
+		Eventually(func() error { return syscall.Kill(pid, 0) }).Should(MatchError(syscall.ESRCH), "the CLI's child outlived it")
 	})
 
 	It("a failed session is reported with its reason", func(ctx SpecContext) {
@@ -173,7 +175,10 @@ var _ = Describe("The Claude harness, with a scripted CLI", func() {
 			}
 		}
 		Expect(home).NotTo(BeEmpty())
-		Expect(pwd).To(Equal(home))
+		// The home is gone by now, so only its parent can be resolved. macOS's temporary directory is a symlink.
+		parent, err := filepath.EvalSymlinks(filepath.Dir(home))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(pwd).To(Or(Equal(home), Equal(filepath.Join(parent, filepath.Base(home)))))
 		Expect(os.ReadFile(filepath.Join(dir, "listing"))).To(BeEmpty())
 		Expect(home).NotTo(BeADirectory())
 	})
