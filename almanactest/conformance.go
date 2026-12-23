@@ -59,6 +59,7 @@ func Conformance(fresh storetest.Fresh) {
 	ginkgo.Describe("the lease", func() { describeLease(w) })
 	ginkgo.Describe("modes", func() { describeModes(w) })
 	ginkgo.Describe("scans", func() { describeScans(w) })
+	ginkgo.Describe("retries", func() { describeRetries(w) })
 }
 
 // scope is the almanac every scenario runs as, unless it says otherwise.
