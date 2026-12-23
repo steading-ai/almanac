@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ivy/almanac/diag"
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/hostile"
 	"github.com/ivy/almanac/hostile/reveal"
@@ -162,21 +163,22 @@ func (t *Issues) closes(ctx context.Context, closing effect.Closing) ([]issueEnt
 	if name := closing.Name.String(); name != "" {
 		number, err := strconv.ParseUint(name, 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("%q is not an issue number, so there is no issue in %s to close: name a GitHub issue by its number", name, closing.Target)
+			return nil, diag.CloseRefused(fmt.Sprintf("%q in %s", name, closing.Target), "it is not an issue number, and a GitHub issue is named by its number")
 		}
+		issueName := fmt.Sprintf("%s#%d", closing.Target, number)
 		var issue issueEntry
 		if err := t.client.getJSON(ctx, fmt.Sprintf("/repos/%s/issues/%d", closing.Target, number), &issue); err != nil {
 			return nil, err
 		}
 		if issue.isPull() {
-			return nil, fmt.Errorf("%s#%d is a pull request, and Almanac closes none: its repository's rules and people decide that", closing.Target, number)
+			return nil, diag.CloseRefused(issueName, "it is a pull request, and its repository's rules and people decide that")
 		}
 		for _, l := range issue.Labels {
 			if l.Name == label {
 				return []issueEntry{issue}, nil
 			}
 		}
-		return nil, fmt.Errorf("%s#%d has no %q label, so Almanac did not file it and will not close it: close it by hand if it is done", closing.Target, number, label)
+		return nil, diag.CloseRefused(issueName, fmt.Sprintf("it has no %q label, so Almanac did not file it", label))
 	}
 	if len(closing.Keys) == 0 {
 		return nil, nil

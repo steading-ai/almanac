@@ -7,6 +7,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/ivy/almanac/diag"
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/github"
 	"github.com/ivy/almanac/hostile"
@@ -233,7 +234,7 @@ var _ = Describe("The GitHub tracker", func() {
 		It("refuses a named issue it did not file", func(ctx SpecContext) {
 			posts, url := newRecorder(200, `{"number": 7, "state": "open", "labels": [{"name": "not-almanac"}]}`)
 			tracker := github.NewIssues(github.New(url, github.Token("token")), "")
-			Expect(tracker.Resolve(ctx, "run-2:0", named("7"))).To(MatchError(ContainSubstring(`no "almanac" label`)))
+			Expect(tracker.Resolve(ctx, "run-2:0", named("7"))).To(And(haveCode(diag.ForgeRefused), MatchError(ContainSubstring(`no "almanac" label`))))
 			Expect(posts.headers()).To(HaveLen(1), "it read the issue and wrote nothing")
 		})
 
@@ -244,13 +245,13 @@ var _ = Describe("The GitHub tracker", func() {
 			pull := simforge.RenovatePull(branch, "Update lodash")
 			pull.Labels = append(pull.Labels, "almanac")
 			number := sim.AddPull(repo, pull)
-			Expect(issues(sim, "").Resolve(ctx, "run-2:0", named(strconv.Itoa(number)))).To(MatchError(ContainSubstring("is a pull request")))
+			Expect(issues(sim, "").Resolve(ctx, "run-2:0", named(strconv.Itoa(number)))).To(And(haveCode(diag.ForgeRefused), MatchError(ContainSubstring("is a pull request"))))
 			Expect(sim.Writes()).To(BeEmpty())
 		})
 
 		It("refuses a name that is not a number", func(ctx SpecContext) {
 			sim, _ := scripted()
-			Expect(issues(sim, "").Resolve(ctx, "run-2:0", named("lodash"))).To(MatchError(ContainSubstring("is not an issue number")))
+			Expect(issues(sim, "").Resolve(ctx, "run-2:0", named("lodash"))).To(And(haveCode(diag.ForgeRefused), MatchError(ContainSubstring("is not an issue number"))))
 		})
 	})
 })

@@ -315,6 +315,15 @@ func ReadOnly(action string) *Error {
 	}
 }
 
+// CloseRefused is an issue Almanac will not close, for reason.
+func CloseRefused(issue, reason string) *Error {
+	return &Error{
+		Code:    ForgeRefused,
+		Message: "refused to close " + issue + ": " + reason,
+		Help:    "close it by hand if it is done",
+	}
+}
+
 // PushRefused is a push to branch that the forge or the patch policy turned down.
 func PushRefused(branch, reason string) *Error {
 	return &Error{
