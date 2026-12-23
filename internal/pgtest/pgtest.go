@@ -10,6 +10,7 @@ import (
 	"net/url"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -77,6 +78,27 @@ func database(server string) string {
 	gomega.Expect(err).NotTo(gomega.HaveOccurred())
 	u.Path = "/" + name
 	return u.String()
+}
+
+// Outage ends every session of the database pool reaches and refuses new ones, until restore.
+func Outage(pool *pgxpool.Pool) (restore func()) {
+	ginkgo.GinkgoHelper()
+	name := pool.Config().ConnConfig.Database
+	run := func(sql string, args ...any) {
+		ginkgo.GinkgoHelper()
+		ctx := context.Background()
+		conn, err := pgx.Connect(ctx, server)
+		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		defer func() { _ = conn.Close(ctx) }()
+		_, err = conn.Exec(ctx, sql, args...)
+		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+	}
+	run("ALTER DATABASE " + name + " ALLOW_CONNECTIONS false")
+	run("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", name)
+	return func() {
+		ginkgo.GinkgoHelper()
+		run("ALTER DATABASE " + name + " ALLOW_CONNECTIONS true")
+	}
 }
 
 func randomHex() string {
