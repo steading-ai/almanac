@@ -154,8 +154,13 @@ type status struct {
 	sha, context, state, description string
 }
 
+type comment struct {
+	author, body string
+}
+
 type issue struct {
 	number      int
+	author      string
 	title, body string
 	labels      []string
 	closed      bool
@@ -198,11 +203,13 @@ type world struct {
 	suites     map[string][]Suite
 	statuses   map[string][]status
 	issues     map[string][]issue
-	comments   map[thread][]string
+	comments   map[thread][]comment
+	logins     map[string]string
 	assignees  map[thread][]string
 	refs       map[branchRef]string
 	commits    map[string]string
 	parents    map[string][]string
+	authors    map[string]any
 	tarballs   map[string][]byte
 	writes     []Write
 	reads      []string
@@ -223,7 +230,9 @@ func newWorld() *world {
 		suites:    map[string][]Suite{},
 		statuses:  map[string][]status{},
 		issues:    map[string][]issue{},
-		comments:  map[thread][]string{},
+		comments:  map[thread][]comment{},
+		logins:    map[string]string{},
+		authors:   map[string]any{},
 		assignees: map[thread][]string{},
 		refs:      map[branchRef]string{},
 		commits:   map[string]string{},
@@ -458,11 +467,13 @@ func (w *world) commitSummary(sha string) object {
 }
 
 // actionsJSON is the GitHub App behind every check suite and run: GitHub Actions.
-func (w *world) actionsJSON() object {
+func (w *world) actionsJSON() object { return w.appJSON("github-actions", "GitHub Actions", "github") }
+
+func (w *world) appJSON(slug, name, owner string) object {
 	return object{
-		"id": 15368, "slug": "github-actions", "node_id": "A_1", "name": "GitHub Actions",
-		"owner": w.userJSON("github"), "description": "", "client_id": "Iv1.1",
-		"external_url": "https://help.github.com/en/actions", "html_url": w.url("/apps/github-actions"),
+		"id": 15368, "slug": slug, "node_id": "A_1", "name": name,
+		"owner": w.userJSON(owner), "description": "", "client_id": "Iv1.1",
+		"external_url": "https://help.github.com/en/actions", "html_url": w.url("/apps/" + slug),
 		"created_at": timestamp, "updated_at": timestamp,
 		"permissions": object{"checks": "write"}, "events": []any{"check_suite"},
 	}
@@ -505,10 +516,10 @@ func (w *world) statusJSON(s status) object {
 	}
 }
 
-func (w *world) commentJSON(repo string, number int, body string) object {
+func (w *world) commentJSON(repo string, number int, c comment) object {
 	path := fmt.Sprintf("/repos/%s/issues/%d", repo, number)
 	return object{
-		"id": number, "node_id": "IC_1", "body": body, "user": nil,
+		"id": number, "node_id": "IC_1", "body": c.body, "user": w.userJSON(c.author),
 		"url":        w.url(path + "/comments/1"),
 		"html_url":   w.url(fmt.Sprintf("/%s/issues/%d#issuecomment-1", repo, number)),
 		"issue_url":  w.url(path),
@@ -534,7 +545,7 @@ func (w *world) issueJSON(repo string, i issue) object {
 	return object{
 		"id": i.number, "node_id": "I_1", "number": i.number, "title": i.title,
 		"body": nullable(i.body), "state": state, "locked": false, "labels": list(i.labels, labelJSON),
-		"user": nil, "assignee": nil, "assignees": []any{}, "milestone": nil, "comments": 0,
+		"user": w.userJSON(i.author), "assignee": nil, "assignees": []any{}, "milestone": nil, "comments": 0,
 		"url":        w.url(fmt.Sprintf("/repos/%s/issues/%d", repo, i.number)),
 		"html_url":   w.url(fmt.Sprintf("/%s/issues/%d", repo, i.number)),
 		"created_at": timestamp, "updated_at": timestamp, "closed_at": nil,
