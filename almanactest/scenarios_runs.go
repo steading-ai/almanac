@@ -314,6 +314,18 @@ func describeRuns(w *world) {
 		gomega.Expect(rt.WaitingForStore()).To(gomega.BeFalse())
 	})
 
+	ginkgo.It("a run this process is working is never recovered", func() {
+		w.harness.Gated()
+		rt := w.runtime(updates)
+		w.ingest(rt, pr("d1", "owner/repo"))
+		drained := drainInBackground(w, rt)
+		gomega.Eventually(w.harness.Calls).WithTimeout(within).Should(gomega.Equal(1))
+		gomega.Expect(rt.Recover(w.ctx)).To(gomega.BeZero())
+		w.harness.Release()
+		ran(only(<-drained))
+		gomega.Expect(w.drain(rt)).To(gomega.BeEmpty())
+	})
+
 	ginkgo.It("a run interrupted by a crash runs again after a restart", func(sc ginkgo.SpecContext) {
 		w.harness.Gated()
 		before := w.runtime(updates)

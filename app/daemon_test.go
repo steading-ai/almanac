@@ -27,6 +27,7 @@ import (
 	"github.com/ivy/almanac/runtime"
 	"github.com/ivy/almanac/sandbox"
 	"github.com/ivy/almanac/sandbox/fake"
+	"github.com/ivy/almanac/store"
 	"github.com/ivy/almanac/store/postgres"
 	"github.com/ivy/almanac/workflow"
 )
@@ -75,6 +76,21 @@ func (h *sandboxing) Run(ctx context.Context, _ agent.Pass, _ string, _ agent.Gr
 	h.working.Store(true)
 	<-ctx.Done()
 	return nil, errors.Join(ctx.Err(), sandbox.End(ctx, h.sb, id))
+}
+
+// unanswered is a store that starts a run and loses the answer, once, so that nobody knows of
+// the run.
+type unanswered struct {
+	store.Store
+	once sync.Once
+}
+
+func (u *unanswered) Claim(ctx context.Context, request store.ClaimRequest) (store.Claim, error) {
+	claim, err := u.Store.Claim(ctx, request)
+	if claim.Run != nil {
+		u.once.Do(func() { claim, err = store.Claim{}, store.Unavailable(errors.New("the connection was cut")) })
+	}
+	return claim, err
 }
 
 // slowToStop is a sandbox that takes a while to destroy, as a container does.
@@ -265,6 +281,22 @@ var _ = Describe("The daemon", Label("db"), func() {
 		Entry("still down when the run ended", false),
 		Entry("up again before the run ended", true),
 	)
+
+	It("finishes work whose claim was committed and never answered, without a restart", func() {
+		c := cursor("daemon")
+		c.Poll = 50 * time.Millisecond
+		st, err := postgres.Connect(ctx, url, "daemon")
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(st.Close)
+		forge := &almanactest.FakeForge{}
+		DeferCleanup(running(&app.Daemon{
+			Runtime: liveRuntime(ctx, url, "daemon", forge, almanactest.Replying(okReply), runtime.WithStore(&unanswered{Store: st})),
+			Cursor:  c, Logger: logger(),
+			Backoff: app.Backoff{First: 50 * time.Millisecond, Longest: 200 * time.Millisecond},
+		}))
+		logged(ctx, log, "d1", opened, pull(1))
+		Eventually(forge.Statuses).WithTimeout(10 * time.Second).Should(Equal([]almanactest.Status{{On: held, State: effect.Success}}))
+	})
 
 	It("is healthy once it follows the log again, though the store was still down when it asked", func() {
 		// The cursor and the runtime reach the database by ways of their own, so that while both
