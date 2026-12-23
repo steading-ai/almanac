@@ -245,13 +245,7 @@ func (readOnlyStore) Claim(context.Context, store.ClaimRequest) (store.Claim, er
 	return store.Claim{}, refused()
 }
 
-func (readOnlyStore) Remember(context.Context, string, string, store.Trace) error { return refused() }
-
-func (readOnlyStore) Note(context.Context, string, json.RawMessage, effect.Mode) error {
-	return refused()
-}
-
-func (readOnlyStore) Release(context.Context, string, []workflow.Subject, []json.RawMessage, effect.Mode) error {
+func (readOnlyStore) Release(context.Context, string, store.Ending, effect.Mode) error {
 	return refused()
 }
 

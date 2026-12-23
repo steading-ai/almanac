@@ -13,6 +13,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addAlert = `-- name: AddAlert :exec
+INSERT INTO outbox (key, almanac, seq, effect, status)
+VALUES ($1, $2, 0, $3, $4)
+ON CONFLICT (key) DO NOTHING
+`
+
+type AddAlertParams struct {
+	Key     string
+	Almanac string
+	Effect  json.RawMessage
+	Status  string
+}
+
+func (q *Queries) AddAlert(ctx context.Context, arg AddAlertParams) error {
+	_, err := q.db.Exec(ctx, addAlert,
+		arg.Key,
+		arg.Almanac,
+		arg.Effect,
+		arg.Status,
+	)
+	return err
+}
+
 const addEffect = `-- name: AddEffect :exec
 INSERT INTO outbox (key, almanac, run_id, seq, effect, status)
 VALUES ($1, $2, $3::text, $4, $5, $6)
@@ -35,6 +58,32 @@ func (q *Queries) AddEffect(ctx context.Context, arg AddEffectParams) error {
 		arg.Seq,
 		arg.Effect,
 		arg.Status,
+	)
+	return err
+}
+
+const addTrace = `-- name: AddTrace :exec
+INSERT INTO ledger (almanac, workflow, key, kind, depth, at)
+VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type AddTraceParams struct {
+	Almanac  string
+	Workflow string
+	Key      string
+	Kind     string
+	Depth    int32
+	At       time.Time
+}
+
+func (q *Queries) AddTrace(ctx context.Context, arg AddTraceParams) error {
+	_, err := q.db.Exec(ctx, addTrace,
+		arg.Almanac,
+		arg.Workflow,
+		arg.Key,
+		arg.Kind,
+		arg.Depth,
+		arg.At,
 	)
 	return err
 }
@@ -172,9 +221,8 @@ const finishRun = `-- name: FinishRun :one
 WITH finished AS (
     UPDATE runs SET status = 'finished', finished_at = now()
     WHERE id = $1 AND almanac = $2 AND status = 'running'
-    RETURNING id
 )
-SELECT EXISTS (SELECT 1 FROM runs r WHERE r.id = $1 AND r.almanac = $2)::boolean AS known
+SELECT r.workflow, r.key FROM runs r WHERE r.id = $1 AND r.almanac = $2
 `
 
 type FinishRunParams struct {
@@ -182,12 +230,17 @@ type FinishRunParams struct {
 	Almanac string
 }
 
-// Ends a run if it is running, and says whether this almanac has the run at all.
-func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (bool, error) {
+type FinishRunRow struct {
+	Workflow string
+	Key      string
+}
+
+// Ends a run if it is running. No row means this almanac has no such run.
+func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (FinishRunRow, error) {
 	row := q.db.QueryRow(ctx, finishRun, arg.RunID, arg.Almanac)
-	var known bool
-	err := row.Scan(&known)
-	return known, err
+	var i FinishRunRow
+	err := row.Scan(&i.Workflow, &i.Key)
+	return i, err
 }
 
 const held = `-- name: Held :many
@@ -377,29 +430,6 @@ func (q *Queries) NextClaimable(ctx context.Context, arg NextClaimableParams) (N
 	return i, err
 }
 
-const note = `-- name: Note :exec
-INSERT INTO outbox (key, almanac, seq, effect, status)
-VALUES ($1, $2, 0, $3, $4)
-ON CONFLICT (key) DO NOTHING
-`
-
-type NoteParams struct {
-	Key     string
-	Almanac string
-	Effect  json.RawMessage
-	Status  string
-}
-
-func (q *Queries) Note(ctx context.Context, arg NoteParams) error {
-	_, err := q.db.Exec(ctx, note,
-		arg.Key,
-		arg.Almanac,
-		arg.Effect,
-		arg.Status,
-	)
-	return err
-}
-
 const outbox = `-- name: Outbox :many
 SELECT key, run_id, effect, status, attempts FROM outbox
 WHERE almanac = $1 AND run_id = $2::text
@@ -482,32 +512,6 @@ func (q *Queries) Recorded(ctx context.Context, arg RecordedParams) (json.RawMes
 	var value json.RawMessage
 	err := row.Scan(&value)
 	return value, err
-}
-
-const remember = `-- name: Remember :exec
-INSERT INTO ledger (almanac, workflow, key, kind, depth, at)
-VALUES ($1, $2, $3, $4, $5, $6)
-`
-
-type RememberParams struct {
-	Almanac  string
-	Workflow string
-	Key      string
-	Kind     string
-	Depth    int32
-	At       time.Time
-}
-
-func (q *Queries) Remember(ctx context.Context, arg RememberParams) error {
-	_, err := q.db.Exec(ctx, remember,
-		arg.Almanac,
-		arg.Workflow,
-		arg.Key,
-		arg.Kind,
-		arg.Depth,
-		arg.At,
-	)
-	return err
 }
 
 const requeue = `-- name: Requeue :exec

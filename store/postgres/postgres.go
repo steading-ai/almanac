@@ -237,11 +237,7 @@ func (s *Store) claim(ctx context.Context, q *queries.Queries, request store.Cla
 		if waitingTotal == 0 {
 			return store.Claim{}, nil
 		}
-		reported, err := s.trip(ctx, q, overall, request.Now, since)
-		if err != nil || !reported {
-			return store.Claim{}, err
-		}
-		return store.Claim{Tripped: &store.Tripped{Held: waitingTotal}}, nil
+		return s.trip(ctx, q, overall, request, store.Tripped{Held: waitingTotal})
 	}
 	var open []string
 	for _, b := range request.Budgets {
@@ -252,12 +248,9 @@ func (s *Store) claim(ctx context.Context, q *queries.Queries, request store.Cla
 		if held[b.Workflow] == 0 {
 			continue
 		}
-		reported, err := s.trip(ctx, q, b.Workflow, request.Now, since)
-		if err != nil {
-			return store.Claim{}, err
-		}
-		if reported {
-			return store.Claim{Tripped: &store.Tripped{Workflow: b.Workflow, Held: held[b.Workflow]}}, nil
+		claim, err := s.trip(ctx, q, b.Workflow, request, store.Tripped{Workflow: b.Workflow, Held: held[b.Workflow]})
+		if err != nil || !claim.Idle() {
+			return claim, err
 		}
 	}
 	next, err := q.NextClaimable(ctx, queries.NextClaimableParams{Almanac: s.almanac, Workflows: open})
@@ -299,27 +292,31 @@ func (s *Store) claim(ctx context.Context, q *queries.Queries, request store.Cla
 	}}, nil
 }
 
-// trip records a trip of scope's budget, unless one was reported in this
-// window, and says whether it did.
-func (s *Store) trip(ctx context.Context, q *queries.Queries, scope string, now, since time.Time) (bool, error) {
-	n, err := q.Trip(ctx, queries.TripParams{Almanac: s.almanac, Workflow: scope, Now: now, Since: since})
-	return n > 0, err
-}
-
-// Remember implements store.Store.
-func (s *Store) Remember(ctx context.Context, workflow, key string, trace store.Trace) error {
-	err := s.q.Remember(ctx, queries.RememberParams{
-		Almanac:  s.almanac,
-		Workflow: workflow,
-		Key:      key,
-		Kind:     trace.Kind.String(),
-		Depth:    int32(trace.Depth),
-		At:       trace.At,
+// trip records a trip of scope's budget and its alert, unless one was reported
+// in this window, which leaves the claim idle.
+func (s *Store) trip(ctx context.Context, q *queries.Queries, scope string, request store.ClaimRequest, tripped store.Tripped) (store.Claim, error) {
+	reported, err := q.Trip(ctx, queries.TripParams{
+		Almanac: s.almanac, Workflow: scope, Now: request.Now, Since: request.Now.Add(-request.Window),
 	})
-	if err != nil {
-		return diag.Store(err)
+	if err != nil || reported == 0 {
+		return store.Claim{}, err
 	}
-	return nil
+	alert, err := request.AlertFor(tripped)
+	if err != nil {
+		return store.Claim{}, err
+	}
+	if alert != nil {
+		err := q.AddAlert(ctx, queries.AddAlertParams{
+			Key:     alert.Key,
+			Almanac: s.almanac,
+			Effect:  alert.Effect,
+			Status:  string(store.StatusIn(request.Mode)),
+		})
+		if err != nil {
+			return store.Claim{}, err
+		}
+	}
+	return store.Claim{Tripped: &tripped}, nil
 }
 
 // Traces implements store.Store.
@@ -339,41 +336,24 @@ func (s *Store) Traces(ctx context.Context, workflow, key string, since time.Tim
 	return traces, nil
 }
 
-// Note implements store.Store.
-func (s *Store) Note(ctx context.Context, key string, value json.RawMessage, mode effect.Mode) error {
-	value, err := store.Storable(value)
-	if err == nil {
-		err = s.q.Note(ctx, queries.NoteParams{
-			Key:     key,
-			Almanac: s.almanac,
-			Effect:  value,
-			Status:  string(store.StatusIn(mode)),
-		})
-	}
-	if err != nil {
-		return diag.Store(err)
-	}
-	return nil
-}
-
 // Release implements store.Store.
-func (s *Store) Release(ctx context.Context, runID string, links []workflow.Subject, effects []json.RawMessage, mode effect.Mode) error {
-	subjects, err := texts(links)
+func (s *Store) Release(ctx context.Context, runID string, ending store.Ending, mode effect.Mode) error {
+	subjects, err := texts(ending.Links)
 	if err != nil {
 		return diag.Store(err)
 	}
 	return s.inTx(ctx, func(q *queries.Queries) error {
-		known, err := q.FinishRun(ctx, queries.FinishRunParams{RunID: runID, Almanac: s.almanac})
+		run, err := q.FinishRun(ctx, queries.FinishRunParams{RunID: runID, Almanac: s.almanac})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("no run %q to release", runID)
+		}
 		if err != nil {
 			return err
-		}
-		if !known {
-			return fmt.Errorf("no run %q to release", runID)
 		}
 		if err := q.Link(ctx, queries.LinkParams{RunID: runID, Subjects: subjects}); err != nil {
 			return err
 		}
-		for i, e := range effects {
+		for i, e := range ending.Effects {
 			value, err := store.Storable(e)
 			if err != nil {
 				return err
@@ -385,6 +365,19 @@ func (s *Store) Release(ctx context.Context, runID string, links []workflow.Subj
 				Seq:     int32(i),
 				Effect:  value,
 				Status:  string(store.StatusIn(mode)),
+			})
+			if err != nil {
+				return err
+			}
+		}
+		for _, t := range ending.Traces {
+			err := q.AddTrace(ctx, queries.AddTraceParams{
+				Almanac:  s.almanac,
+				Workflow: run.Workflow,
+				Key:      run.Key,
+				Kind:     t.Kind.String(),
+				Depth:    int32(t.Depth),
+				At:       t.At,
 			})
 			if err != nil {
 				return err

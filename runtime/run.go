@@ -146,14 +146,13 @@ func (r *Runtime) work(ctx context.Context, budgets []store.Budget, report func(
 			Overall: r.limits.OverallRunsPerHour,
 			Window:  BudgetWindow,
 			Now:     r.clock.Now(),
+			Alert:   r.budgetAlert,
+			Mode:    r.mode,
 		})
 		switch {
 		case err != nil:
 			return err
 		case claim.Tripped != nil:
-			if err := r.askAboutBudget(ctx, *claim.Tripped); err != nil {
-				return err
-			}
 			report(Outcome{Result: BudgetTripped, Workflow: claim.Tripped.Workflow, Held: claim.Tripped.Held})
 		case claim.Run != nil:
 			outcome, err := r.finish(ctx, *claim.Run)
@@ -179,10 +178,8 @@ func (r *Runtime) finish(ctx context.Context, run store.Run) (Outcome, error) {
 	if d.outcome.Result == Failed && ctx.Err() != nil {
 		return Outcome{}, ctx.Err()
 	}
-	if err := r.store.Release(ctx, run.ID, d.links, d.planned, r.mode); err != nil {
-		return Outcome{}, err
-	}
-	if err := r.remember(ctx, run, d.outcome); err != nil {
+	ending := store.Ending{Links: d.links, Effects: d.planned, Traces: r.traces(run, d.outcome)}
+	if err := r.store.Release(ctx, run.ID, ending, r.mode); err != nil {
 		return Outcome{}, err
 	}
 	r.logFinished(d.outcome)
@@ -274,32 +271,28 @@ func (r *Runtime) review(ctx context.Context, cx *runCx, intent string, actions 
 	return verdicts, nil
 }
 
-// remember notes what a live run did to its key, so a later event on it inherits its depth and
-// a later run sees its attempts. A dry run changes nothing, so it causes nothing and leaves no
+// traces is what a live run does to its key, so a later event on it inherits its depth and a
+// later run sees its attempts. A dry run changes nothing, so it causes nothing and leaves no
 // trace.
-func (r *Runtime) remember(ctx context.Context, run store.Run, outcome Outcome) error {
-	if r.mode != effect.Live || outcome.Result != Ran {
+func (r *Runtime) traces(run store.Run, outcome Outcome) []store.Trace {
+	if r.mode != effect.Live {
 		return nil
 	}
+	var traces []store.Trace
 	for _, e := range outcome.Effects {
-		if e.Kind() == effect.KindAwait {
-			continue
-		}
-		trace := store.Trace{Kind: e.Kind(), Depth: run.Depth, At: r.clock.Now()}
-		if err := r.store.Remember(ctx, run.Workflow, run.Key, trace); err != nil {
-			return err
+		if e.Kind() != effect.KindAwait {
+			traces = append(traces, store.Trace{Kind: e.Kind(), Depth: run.Depth, At: r.clock.Now()})
 		}
 	}
-	return nil
+	return traces
 }
 
-// askAboutBudget asks a person once a budget trips, where the providers say to. It goes
-// through the outbox like any effect, so it is delivered and retried the same way, and only
-// when live.
-func (r *Runtime) askAboutBudget(ctx context.Context, tripped store.Tripped) error {
+// budgetAlert asks a person once a budget trips, where the providers say to. It goes through
+// the outbox like any effect, so it is delivered and retried the same way, and only when live.
+func (r *Runtime) budgetAlert(tripped store.Tripped) (*store.Alert, error) {
 	target, ok := r.providers.Alerts()
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	scope := tripped.Workflow
 	if scope == "" {
@@ -311,14 +304,13 @@ func (r *Runtime) askAboutBudget(ctx context.Context, tripped store.Tripped) err
 		Body:     hostile.New(fmt.Sprintf("%d event(s) are held and will resume as the hourly window opens.", tripped.Held)),
 	}})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	key := fmt.Sprintf("budget:%s:%d", scope, r.clock.Now().Unix())
-	return r.store.Note(ctx, key, ask, r.mode)
+	return &store.Alert{Key: fmt.Sprintf("budget:%s:%d", scope, r.clock.Now().Unix()), Effect: ask}, nil
 }
 
 // Replay runs a run again from its log. Recorded reads, model calls and the guard's verdict are
-// reused, and the workflow decides again from them. Nothing is released, remembered or applied.
+// reused, and the workflow decides again from them. Nothing is released or applied.
 func (r *Runtime) Replay(ctx context.Context, runID string) (Outcome, error) {
 	run, ok, err := r.store.Run(ctx, runID)
 	if err != nil {

@@ -85,19 +85,18 @@ SELECT @run_id, subject FROM unnest(@subjects::text[]) AS subject
 ON CONFLICT DO NOTHING;
 
 -- name: FinishRun :one
--- Ends a run if it is running, and says whether this almanac has the run at all.
+-- Ends a run if it is running. No row means this almanac has no such run.
 WITH finished AS (
     UPDATE runs SET status = 'finished', finished_at = now()
     WHERE id = @run_id AND almanac = @almanac AND status = 'running'
-    RETURNING id
 )
-SELECT EXISTS (SELECT 1 FROM runs r WHERE r.id = @run_id AND r.almanac = @almanac)::boolean AS known;
+SELECT r.workflow, r.key FROM runs r WHERE r.id = @run_id AND r.almanac = @almanac;
 
 -- name: AddEffect :exec
 INSERT INTO outbox (key, almanac, run_id, seq, effect, status)
 VALUES (@key, @almanac, @run_id::text, @seq, @effect, @status);
 
--- name: Note :exec
+-- name: AddAlert :exec
 INSERT INTO outbox (key, almanac, seq, effect, status)
 VALUES (@key, @almanac, 0, @effect, @status)
 ON CONFLICT (key) DO NOTHING;
@@ -164,7 +163,7 @@ SELECT value FROM run_log WHERE run_id = @run_id AND name = @name AND occurrence
 INSERT INTO run_log (run_id, name, occurrence, value) VALUES (@run_id, @name, @occurrence, @value)
 ON CONFLICT (run_id, name, occurrence) DO UPDATE SET value = EXCLUDED.value;
 
--- name: Remember :exec
+-- name: AddTrace :exec
 INSERT INTO ledger (almanac, workflow, key, kind, depth, at)
 VALUES (@almanac, @workflow, @key, @kind, @depth, @at);
 

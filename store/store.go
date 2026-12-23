@@ -33,24 +33,18 @@ type Store interface {
 	// Claim starts the next claimable event: live events before scanned ones,
 	// then oldest first. Only workflows in the request's budgets are
 	// considered. A key with a running run, or with effects of its last run
-	// still undelivered, is not claimable.
+	// still undelivered, is not claimable. A budget that trips records its
+	// alert in the same atomic step, so a trip is never reported and unasked.
 	Claim(ctx context.Context, request ClaimRequest) (Claim, error)
-
-	// Remember notes something a run did to its key.
-	Remember(ctx context.Context, workflow, key string, trace Trace) error
 
 	// Traces is what was done to a key after since, oldest first.
 	Traces(ctx context.Context, workflow, key string, since time.Time) ([]Trace, error)
 
-	// Note records an effect no run produced, such as a budget alert. A
-	// repeated key changes nothing. In a dry run it is stored as WouldApply.
-	Note(ctx context.Context, key string, effect json.RawMessage, mode effect.Mode) error
-
-	// Release ends a run, links what it learned, and records its effects, as
-	// one atomic step. Effects are keyed "{runID}:{index}". In live mode they
-	// wait for delivery; in a dry run they are stored as WouldApply and never
+	// Release ends a run and records what it leaves behind, as one atomic
+	// step. Effects are keyed "{runID}:{index}". In live mode they wait for
+	// delivery; in a dry run they are stored as WouldApply and never
 	// delivered. A pending event for the run's key becomes claimable.
-	Release(ctx context.Context, runID string, links []workflow.Subject, effects []json.RawMessage, mode effect.Mode) error
+	Release(ctx context.Context, runID string, ending Ending, mode effect.Mode) error
 
 	// Undelivered is the effects waiting to be applied, oldest first. It never
 	// returns an effect a dry run recorded.
@@ -198,6 +192,16 @@ type Run struct {
 	Depth    int
 }
 
+// Ending is everything a run leaves behind.
+type Ending struct {
+	// Links are the subjects the run learned it was about.
+	Links []workflow.Subject
+	// Effects are what the run decided to do, in order.
+	Effects []json.RawMessage
+	// Traces are what those effects do to the run's key.
+	Traces []Trace
+}
+
 // Trace is something Almanac did to a key. A webhook does not say what caused
 // it, so an event that follows a trace inherits its depth.
 type Trace struct {
@@ -219,6 +223,34 @@ type ClaimRequest struct {
 	Overall config.Cap
 	Window  time.Duration
 	Now     time.Time
+	// Alert is what to deliver when a budget trips. A nil Alert, or a nil
+	// answer, delivers nothing.
+	Alert func(Tripped) (*Alert, error)
+	// Mode is whether an alert is delivered, as for a run's effects.
+	Mode effect.Mode
+}
+
+// Alert is an effect no run produced.
+type Alert struct {
+	// Key is its idempotency key. A key already in the outbox changes nothing.
+	Key    string
+	Effect json.RawMessage
+}
+
+// AlertFor is the alert for a trip, with an effect a store can keep, or nil.
+func (r ClaimRequest) AlertFor(tripped Tripped) (*Alert, error) {
+	if r.Alert == nil {
+		return nil, nil
+	}
+	alert, err := r.Alert(tripped)
+	if err != nil || alert == nil {
+		return nil, err
+	}
+	stored, err := Storable(alert.Effect)
+	if err != nil {
+		return nil, err
+	}
+	return &Alert{Key: alert.Key, Effect: stored}, nil
 }
 
 // Claim is what a claim found. The zero Claim is idle: nothing to start.

@@ -2,12 +2,10 @@ package almanactest
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/store"
-	"github.com/ivy/almanac/workflow"
 )
 
 var errDied = errors.New("the process died here")
@@ -19,8 +17,8 @@ type dying struct {
 	onRelease, onTrip bool
 }
 
-func (d *dying) Release(ctx context.Context, runID string, links []workflow.Subject, effects []json.RawMessage, mode effect.Mode) error {
-	if err := d.Store.Release(ctx, runID, links, effects, mode); err != nil || !d.onRelease {
+func (d *dying) Release(ctx context.Context, runID string, ending store.Ending, mode effect.Mode) error {
+	if err := d.Store.Release(ctx, runID, ending, mode); err != nil || !d.onRelease {
 		return err
 	}
 	return errDied

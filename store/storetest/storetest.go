@@ -85,6 +85,24 @@ func (s spec) claim(st store.Store, r store.ClaimRequest) store.Claim {
 	return claim
 }
 
+// alerting is a claim under a budget already spent, whose trip delivers alert.
+func alerting(workflow string, mode effect.Mode, alert string) store.ClaimRequest {
+	r := request(store.Budget{Workflow: workflow})
+	r.Mode = mode
+	r.Alert = func(store.Tripped) (*store.Alert, error) {
+		return &store.Alert{Key: "alert", Effect: json.RawMessage(alert)}, nil
+	}
+	return r
+}
+
+// trip has a workflow's spent budget hold an event, and deliver alert.
+func (s spec) trip(st store.Store, workflow string, mode effect.Mode, alert string) {
+	ginkgo.GinkgoHelper()
+	_, err := st.Admit(s.ctx, "t", "trips "+workflow, queue(workflow, "k", "1"))
+	gomega.Expect(err).NotTo(gomega.HaveOccurred())
+	gomega.Expect(s.claim(st, alerting(workflow, mode, alert)).Tripped).NotTo(gomega.BeNil())
+}
+
 func (s spec) idle(st store.Store) {
 	ginkgo.GinkgoHelper()
 	gomega.Expect(s.claim(st, request(budgets...)).Idle()).To(gomega.BeTrue(), "expected nothing to claim")
@@ -103,7 +121,7 @@ func (s spec) release(st store.Store, runID string, mode effect.Mode, effects ..
 	for i, e := range effects {
 		raw[i] = json.RawMessage(e)
 	}
-	gomega.Expect(st.Release(s.ctx, runID, nil, raw, mode)).To(gomega.Succeed())
+	gomega.Expect(st.Release(s.ctx, runID, store.Ending{Effects: raw}, mode)).To(gomega.Succeed())
 }
 
 func (s spec) undelivered(st store.Store) []store.Entry {
@@ -327,9 +345,12 @@ func Conformance(fresh Fresh) {
 			trace := func(kind effect.Kind, depth, minutes int) store.Trace {
 				return store.Trace{Kind: kind, Depth: depth, At: now.Add(time.Duration(minutes) * time.Minute)}
 			}
-			gomega.Expect(a.Remember(s.ctx, w, "k", trace(effect.KindAsk, 2, 10))).To(gomega.Succeed())
-			gomega.Expect(a.Remember(s.ctx, w, "k", trace(effect.KindPush, 1, 0))).To(gomega.Succeed())
-			gomega.Expect(a.Remember(s.ctx, w, "other", trace(effect.KindPush, 9, 0))).To(gomega.Succeed())
+			ends := func(delivery, key string, traces ...store.Trace) {
+				s.admit(a, delivery, key, "1")
+				gomega.Expect(a.Release(s.ctx, s.started(a).ID, store.Ending{Traces: traces}, effect.Live)).To(gomega.Succeed())
+			}
+			ends("d1", "k", trace(effect.KindAsk, 2, 10), trace(effect.KindPush, 1, 0))
+			ends("d2", "other", trace(effect.KindPush, 9, 0))
 
 			found, err := b.Traces(s.ctx, w, "k", now.Add(-time.Minute))
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())
@@ -408,7 +429,7 @@ func Conformance(fresh Fresh) {
 			st := s.open("subjects")
 			s.admit(st, "d1", "a", "1")
 			first := s.started(st)
-			gomega.Expect(st.Release(s.ctx, first.ID, []workflow.Subject{subject}, nil, effect.Live)).To(gomega.Succeed())
+			gomega.Expect(st.Release(s.ctx, first.ID, store.Ending{Links: []workflow.Subject{subject}}, effect.Live)).To(gomega.Succeed())
 			s.admit(st, "d2", "b", "1")
 			second := s.started(st)
 			gomega.Expect(s.runsFor(st, subject)).To(gomega.Equal([]string{first.ID, second.ID}))
@@ -465,10 +486,10 @@ func Conformance(fresh Fresh) {
 	})
 
 	ginkgo.Describe("the outbox", func() {
-		ginkgo.It("delivers an effect no run produced once, however often it is noted", func() {
-			st := s.open("noted")
-			gomega.Expect(st.Note(s.ctx, "alert", json.RawMessage(`"x"`), effect.Live)).To(gomega.Succeed())
-			gomega.Expect(st.Note(s.ctx, "alert", json.RawMessage(`"y"`), effect.Live)).To(gomega.Succeed())
+		ginkgo.It("delivers a budget's alert, which no run produced, once for its key", func() {
+			st := s.open("alerted")
+			s.trip(st, "a", effect.Live, `"x"`)
+			s.trip(st, "b", effect.Live, `"y"`)
 			waiting := s.undelivered(st)
 			gomega.Expect(waiting).To(gomega.HaveLen(1))
 			gomega.Expect(waiting[0].RunID).To(gomega.BeEmpty())
@@ -523,7 +544,7 @@ func Conformance(fresh Fresh) {
 			s.admit(st, "d1", "k", "1")
 			run := s.started(st)
 			s.release(st, run.ID, effect.DryRun, `"x"`)
-			gomega.Expect(st.Note(s.ctx, "alert", json.RawMessage(`"y"`), effect.DryRun)).To(gomega.Succeed())
+			s.trip(st, "a", effect.DryRun, `"y"`)
 
 			gomega.Expect(s.undelivered(st)).To(gomega.BeEmpty())
 			recorded := s.outbox(st, run.ID)
@@ -584,13 +605,21 @@ func Conformance(fresh Fresh) {
 			gomega.Expect(s.admit(st, "d1", "k", "1")).To(gomega.Equal(store.Queued))
 			run := s.started(st)
 			gomega.Expect(st.Record(s.ctx, run.ID, "read", 1, json.RawMessage("nope"))).To(beStoreFailure())
-			gomega.Expect(st.Note(s.ctx, "alert", json.RawMessage(""), effect.Live)).To(beStoreFailure())
+		})
+
+		ginkgo.It("does not count a budget as reported when its alert cannot be stored", func() {
+			st := s.open("bad-alert")
+			s.admit(st, "d1", "k", "1")
+			spent := alerting(w, effect.Live, "")
+			_, err := st.Claim(s.ctx, spent)
+			gomega.Expect(err).To(beStoreFailure())
+			gomega.Expect(s.claim(st, request(store.Budget{Workflow: w})).Tripped).NotTo(gomega.BeNil())
 		})
 
 		ginkgo.It("refuses to record for, or release, a run it never started", func() {
 			st := s.open("no-run")
 			gomega.Expect(st.Record(s.ctx, "run-404", "read", 1, json.RawMessage("1"))).To(beStoreFailure())
-			err := st.Release(s.ctx, "run-404", nil, nil, effect.Live)
+			err := st.Release(s.ctx, "run-404", store.Ending{}, effect.Live)
 			gomega.Expect(err).To(beStoreFailure())
 			gomega.Expect(err.Error()).To(gomega.ContainSubstring("run-404"))
 		})

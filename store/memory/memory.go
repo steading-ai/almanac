@@ -32,17 +32,15 @@ type recording struct {
 	occurrence int
 }
 
-// overall is the tripped scope for the budget across all workflows.
-const overall = ""
-
 // Store is one almanac's state, in memory. Its zero value is not ready: use New.
 type Store struct {
 	mu sync.Mutex
 
-	seen     map[[2]string]bool
-	pending  map[slot]*waiting
-	running  map[slot]string
-	started  []start
+	seen    map[[2]string]bool
+	pending map[slot]*waiting
+	running map[slot]string
+	started []start
+	// tripped is when each workflow's budget last tripped, and the overall one's under "".
 	tripped  map[string]time.Time
 	runs     map[string]store.Run
 	subjects map[workflow.Subject][]string
@@ -129,10 +127,10 @@ func (s *Store) Claim(_ context.Context, request store.ClaimRequest) (store.Clai
 		for _, b := range request.Budgets {
 			held += s.claimable(b.Workflow)
 		}
-		if held > 0 && s.report(overall, request.Now, since) {
-			return store.Claim{Tripped: &store.Tripped{Held: held}}, nil
+		if held == 0 {
+			return store.Claim{}, nil
 		}
-		return store.Claim{}, nil
+		return s.trip(request, store.Tripped{Held: held})
 	}
 	open := map[string]bool{}
 	for _, b := range request.Budgets {
@@ -140,8 +138,12 @@ func (s *Store) Claim(_ context.Context, request store.ClaimRequest) (store.Clai
 			open[b.Workflow] = true
 			continue
 		}
-		if held := s.claimable(b.Workflow); held > 0 && s.report(b.Workflow, request.Now, since) {
-			return store.Claim{Tripped: &store.Tripped{Workflow: b.Workflow, Held: held}}, nil
+		held := s.claimable(b.Workflow)
+		if held == 0 {
+			continue
+		}
+		if claim, err := s.trip(request, store.Tripped{Workflow: b.Workflow, Held: held}); err != nil || !claim.Idle() {
+			return claim, err
 		}
 	}
 	var next *slot
@@ -217,28 +219,27 @@ func (s *Store) startedSince(workflow string, since time.Time) int {
 	return n
 }
 
-// report records a trip, unless one was already reported in this window.
-func (s *Store) report(scope string, now, since time.Time) bool {
-	if at, ok := s.tripped[scope]; ok && at.After(since) {
-		return false
+// trip records a trip and its alert, unless one was already reported in this window, which
+// leaves the claim idle.
+func (s *Store) trip(request store.ClaimRequest, tripped store.Tripped) (store.Claim, error) {
+	if at, ok := s.tripped[tripped.Workflow]; ok && at.After(request.Now.Add(-request.Window)) {
+		return store.Claim{}, nil
 	}
-	s.tripped[scope] = now
-	return true
+	alert, err := request.AlertFor(tripped)
+	if err != nil {
+		return store.Claim{}, diag.Store(err)
+	}
+	s.tripped[tripped.Workflow] = request.Now
+	if alert != nil && s.entry(alert.Key) == nil {
+		s.outbox = append(s.outbox, store.Entry{Key: alert.Key, Effect: alert.Effect, Status: store.StatusIn(request.Mode)})
+	}
+	return store.Claim{Tripped: &tripped}, nil
 }
 
 func (s *Store) link(subject workflow.Subject, runID string) {
 	if !slices.Contains(s.subjects[subject], runID) {
 		s.subjects[subject] = append(s.subjects[subject], runID)
 	}
-}
-
-// Remember implements store.Store.
-func (s *Store) Remember(_ context.Context, workflow, key string, trace store.Trace) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	at := slot{workflow, key}
-	s.ledger[at] = append(s.ledger[at], trace)
-	return nil
 }
 
 // Traces implements store.Store.
@@ -255,20 +256,6 @@ func (s *Store) Traces(_ context.Context, workflow, key string, since time.Time)
 	return found, nil
 }
 
-// Note implements store.Store.
-func (s *Store) Note(_ context.Context, key string, value json.RawMessage, mode effect.Mode) error {
-	value, err := store.Storable(value)
-	if err != nil {
-		return diag.Store(err)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.entry(key) == nil {
-		s.outbox = append(s.outbox, store.Entry{Key: key, Effect: value, Status: store.StatusIn(mode)})
-	}
-	return nil
-}
-
 func (s *Store) entry(key string) *store.Entry {
 	for i := range s.outbox {
 		if s.outbox[i].Key == key {
@@ -279,9 +266,9 @@ func (s *Store) entry(key string) *store.Entry {
 }
 
 // Release implements store.Store.
-func (s *Store) Release(_ context.Context, runID string, links []workflow.Subject, effects []json.RawMessage, mode effect.Mode) error {
-	stored := make([]json.RawMessage, len(effects))
-	for i, e := range effects {
+func (s *Store) Release(_ context.Context, runID string, ending store.Ending, mode effect.Mode) error {
+	stored := make([]json.RawMessage, len(ending.Effects))
+	for i, e := range ending.Effects {
 		var err error
 		if stored[i], err = store.Storable(e); err != nil {
 			return diag.Store(err)
@@ -289,7 +276,8 @@ func (s *Store) Release(_ context.Context, runID string, links []workflow.Subjec
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.runs[runID]; !ok {
+	run, ok := s.runs[runID]
+	if !ok {
 		return diag.Store(fmt.Errorf("no run %q to release", runID))
 	}
 	for at, id := range s.running {
@@ -297,9 +285,11 @@ func (s *Store) Release(_ context.Context, runID string, links []workflow.Subjec
 			delete(s.running, at)
 		}
 	}
-	for _, subject := range links {
+	for _, subject := range ending.Links {
 		s.link(subject, runID)
 	}
+	at := slot{run.Workflow, run.Key}
+	s.ledger[at] = append(s.ledger[at], ending.Traces...)
 	for i, e := range stored {
 		s.outbox = append(s.outbox, store.Entry{
 			Key:    fmt.Sprintf("%s:%d", runID, i),
