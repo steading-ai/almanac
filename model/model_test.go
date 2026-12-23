@@ -107,6 +107,14 @@ var _ = Describe("A model", func() {
 		}))
 	})
 
+	It("lists every reference a Resolve makes", func() {
+		done := model.Step{ID: "done", Kind: model.Decide, Decide: []model.Rule{{ID: "close", Then: []model.Effect{
+			{Resolve: &model.ResolveEffect{Target: "event.repo", Filed: []model.Ref{"event.number", "attempts"}, Evidence: model.Title{Values: []model.Ref{"event.sha"}}}},
+			{Resolve: &model.ResolveEffect{Target: "event.repo", Named: "event.issue"}},
+		}}}}
+		Expect(done.Refs()).To(Equal([]model.Ref{"event.repo", "event.number", "attempts", "event.sha", "event.repo", "event.issue"}))
+	})
+
 	It("splits a reference into its fact and the path inside it", func() {
 		Expect(model.Ref("pull.head.sha").Fact()).To(Equal("pull"))
 		Expect(model.Ref("pull.head.sha").Path()).To(Equal([]string{"head", "sha"}))

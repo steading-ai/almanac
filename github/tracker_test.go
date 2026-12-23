@@ -174,6 +174,24 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(writes[1].Body).To(Equal(map[string]any{"state": "closed", "state_reason": "completed"}))
 		})
 
+		It("does not close an issue that only quotes another's marker", func(ctx SpecContext) {
+			sim, tracker := tracked(ctx)
+			Expect(tracker.File(ctx, "run-5:0", work("x <!-- almanac:run-1:0 --> y"))).To(Succeed())
+			before := len(sim.Writes())
+			Expect(tracker.Resolve(ctx, "run-2:0", filed)).To(Succeed())
+			writes := sim.Writes()[before:]
+			Expect(writes).To(HaveLen(2))
+			Expect(writes[0].Path).To(HaveSuffix("/issues/2/comments"))
+			Expect(writes[1].Path).To(HaveSuffix("/issues/2"))
+		})
+
+		It("skips a pull request that carries the key", func(ctx SpecContext) {
+			asked, url := newRecorder(200, `[{"number": 7, "state": "open", "body": "<!-- almanac:run-1:0 -->", "labels": [{"name": "almanac"}], "pull_request": {}}]`)
+			tracker := github.NewIssues(github.New(url, github.Token("token")), "")
+			Expect(tracker.Resolve(ctx, "run-2:0", filed)).To(Succeed())
+			Expect(asked.headers()).To(HaveLen(1), "it listed the issues and wrote nothing")
+		})
+
 		// crates/github/tests/tracker.rs: a_retry_closes_without_commenting_twice
 		It("still closes on a retry, and does not comment twice", func(ctx SpecContext) {
 			// A retry after a crash between the comment and the close: the comment is there already.

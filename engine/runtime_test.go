@@ -31,6 +31,7 @@ import (
 	"github.com/ivy/almanac/store/memory"
 	"github.com/ivy/almanac/store/postgres"
 	"github.com/ivy/almanac/store/storetest"
+	"github.com/ivy/almanac/vocab"
 	"github.com/ivy/almanac/workflow"
 )
 
@@ -98,10 +99,10 @@ func (w *world) runtime(set *providers.Set) *runtime.Runtime {
 	return w.runtimeOf(set, w.workflows()...)
 }
 
-// runnable is a model over the probe vocabulary, made runnable.
-func (w *world) runnable(m model.Workflow) workflow.Registered {
+// runnable is a model over v, made runnable.
+func (w *world) runnable(v *vocab.Vocabulary, m model.Workflow) workflow.Registered {
 	GinkgoHelper()
-	e, err := engine.New(probes, m)
+	e, err := engine.New(v, m)
 	Expect(err).NotTo(HaveOccurred())
 	return e
 }
@@ -276,7 +277,7 @@ func throughTheRuntime(fresh storetest.Fresh) {
 			return runtime.Envelope{Source: "probe", DeliveryID: delivery, Kind: "probe.happened",
 				Payload: json.RawMessage(fmt.Sprintf(`{"repo": %q, "stop": %t}`, repo, stop))}
 		}
-		rt := w.runtimeOf(w.providers(), w.runnable(filesThenResolves))
+		rt := w.runtimeOf(w.providers(), w.runnable(probes, filesThenResolves))
 		w.settle(rt, happened("p-1", repo, false))
 		w.settle(rt, happened("p-2", "octo-org/other", false))
 		stopped := w.settle(rt, happened("p-3", repo, true))
@@ -295,22 +296,21 @@ func throughTheRuntime(fresh storetest.Fresh) {
 		failing := &down{}
 		set := providers.New()
 		providers.Provide[effect.Tracker](set, failing)
-		again, err := w.runtimeOf(set, w.runnable(filesThenResolves)).Replay(w.ctx, stopped.RunID)
+		again, err := w.runtimeOf(set, w.runnable(probes, filesThenResolves)).Replay(w.ctx, stopped.RunID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(planned(again.Effects)).To(MatchJSON(planned(stopped.Effects)))
 		Expect(failing.called()).To(BeEmpty())
 	})
 
 	It("closes the entry the tracker itself names", func() {
-		rt := w.runtimeOf(w.providers(), w.runnable(resolvesNamed))
-		w.settle(rt, runtime.Envelope{Source: "probe", DeliveryID: "p-1", Kind: "probe.happened", Payload: json.RawMessage(`{"repo": "` + repo + `", "stop": true}`)})
+		w.settle(w.runtimeOf(w.providers(), w.runnable(sample.Vocabulary, resolvesNamed)), reported("e-1"))
 		Expect(w.tracker.Resolved()).To(HaveLen(1))
-		Expect(w.tracker.Resolved()[0].Closing.Name.String()).To(Equal(repo))
+		Expect(w.tracker.Resolved()[0].Closing.Name.String()).To(Equal("42"))
 		Expect(w.tracker.Resolved()[0].Closing.Keys).To(BeEmpty())
 	})
 
 	It("needs a tracker to go live with a Resolve", func() {
-		err := w.runtimeOf(providers.New(), w.runnable(filesThenResolves)).Validate()
+		err := w.runtimeOf(providers.New(), w.runnable(probes, filesThenResolves)).Validate()
 		Expect(err).To(MatchError(ContainSubstring("may File, Ask or Resolve but no Tracker is provided")))
 	})
 

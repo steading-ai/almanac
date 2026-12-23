@@ -46,6 +46,7 @@ var _ = Describe("The checker", func() {
 
 		It("accepts an entry the tracker names, and work filed under a key", func() {
 			Expect(check.Check(renovate.Vocabulary, closesNamed())).To(Succeed())
+			Expect(check.Check(renovate.Vocabulary, closesNumber())).To(Succeed())
 			Expect(check.Check(renovate.Vocabulary, closesFiled())).To(Succeed())
 		})
 
@@ -64,6 +65,12 @@ var _ = Describe("The checker", func() {
 			codes, message := refused(closesUnderPull())
 			Expect(codes).To(Equal([]diag.Code{diag.ModelWrongType}))
 			Expect(message).To(ContainSubstring("the key a Resolve closes filed work under"))
+		})
+
+		It("refuses an entry named by neither a slug nor a whole number", func() {
+			codes, message := refused(closesHead())
+			Expect(codes).To(Equal([]diag.Code{diag.ModelWrongType}))
+			Expect(message).To(ContainSubstring("slug or whole number"))
 		})
 
 		It("refuses hostile text as the key, the entry, the target and the evidence", func() {

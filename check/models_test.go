@@ -187,5 +187,7 @@ func closes(item Item) model.Workflow {
 
 func closesFiled() model.Workflow     { return closes(Filed(repo, number)) }
 func closesNamed() model.Workflow     { return closes(Named(branch)) }
+func closesNumber() model.Workflow    { return closes(Named(number)) }
+func closesHead() model.Workflow      { return closes(Named(head)) }
 func closesNothing() model.Workflow   { return closes(Item{}) }
 func closesUnderPull() model.Workflow { return closes(Filed(pull)) }

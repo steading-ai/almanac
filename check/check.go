@@ -546,7 +546,10 @@ func (c *checker) resolve(at string, r model.ResolveEffect) {
 		c.refuse(diag.BadDeclaration(at, "a Resolve closes either an entry the tracker names or what the workflow filed under a key"))
 	}
 	if r.Named != "" {
-		c.expect(at, r.Named, "the entry a Resolve closes", slugType)
+		const use = "the entry a Resolve closes"
+		if t, ok := c.typeOf(at, r.Named, use); ok && t != slugType && !whole(t) {
+			c.mismatch(at, r.Named, use, "slug or whole number", false, t)
+		}
 	}
 	for _, ref := range r.Filed {
 		c.keyed(at, ref, "the key a Resolve closes filed work under")

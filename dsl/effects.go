@@ -149,8 +149,9 @@ type Item struct {
 	filed []model.Ref
 }
 
-// Named is the entry the tracker itself calls name, such as an issue's number.
-func Named(name CleanFact[hostile.Slug]) Item { return Item{named: name.name} }
+// Named is the entry the tracker itself calls name, a slug or a whole number, such as an
+// issue's number.
+func Named(name Clean) Item { return Item{named: name.ref()} }
 
 // Filed is whatever this workflow filed, in any earlier run, under the key these values make
 // when joined with ":", as Key joins them.

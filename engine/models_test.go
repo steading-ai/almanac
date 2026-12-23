@@ -12,6 +12,7 @@ import (
 	. "github.com/ivy/almanac/dsl"
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/hostile"
+	"github.com/ivy/almanac/internal/fixture/sample"
 	"github.com/ivy/almanac/model"
 	"github.com/ivy/almanac/providers"
 	"github.com/ivy/almanac/vocab"
@@ -139,6 +140,10 @@ var filesThenResolves = Define("files_then_resolves",
 		Otherwise("going", "Not done, so file the work", File(happenedRepo, Title("Stop this")))),
 )
 
-// resolvesNamed closes the entry the event's repository names.
-var resolvesNamed = probe(May(Resolves),
-	Decide("done", "Done", Otherwise("end", "Close it", Resolve(happenedRepo, Named(happenedRepo), Title("Done")))))
+// resolvesNamed closes the entry an error report's number names.
+var resolvesNamed = func() model.Workflow {
+	reported := EventOf(sample.ErrorReported)
+	number, in := Field[uint64](reported, "issue_id"), Field[hostile.Slug](reported, "repo")
+	return Define("resolves_named", Intent("Close what is named."), On(sample.ErrorReported), Key(number), May(Resolves), Limits(PerHour(1)),
+		Decide("done", "Done", Otherwise("end", "Close it", Resolve(in, Named(number), Title("Done")))))
+}()

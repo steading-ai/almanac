@@ -38,7 +38,16 @@ func NewIssues(client *Client, person string) *Issues {
 	return &Issues{client: client, person: person}
 }
 
-func marker(key string) string { return "<!-- almanac:" + key + " -->" }
+const markerStart = "<!-- almanac:"
+
+func marker(key string) string { return markerStart + key + " -->" }
+
+// carriesKey reports whether body was written under key. Almanac writes its marker after
+// everything it quotes, so only the last one counts: quoted text may hold a copy of another.
+func carriesKey(body, key string) bool {
+	last := strings.LastIndex(body, markerStart)
+	return last >= 0 && strings.HasPrefix(body[last:], marker(key))
+}
 
 func (t *Issues) mention() string {
 	if t.person == "" {
@@ -69,13 +78,13 @@ func (t *Issues) Ask(ctx context.Context, key string, question effect.Question) 
 	return t.open(ctx, key, question.Target, question.Question, text, t.assignees())
 }
 
-// carries reports whether any item, an issue or a comment, has a body holding mark.
-func carries(items []json.RawMessage, mark string) bool {
+// carries reports whether any item, an issue or a comment, was written under key.
+func carries(items []json.RawMessage, key string) bool {
 	for _, item := range items {
 		var found struct {
 			Body *string `json:"body"`
 		}
-		if json.Unmarshal(item, &found) == nil && found.Body != nil && strings.Contains(*found.Body, mark) {
+		if json.Unmarshal(item, &found) == nil && found.Body != nil && carriesKey(*found.Body, key) {
 			return true
 		}
 	}
@@ -83,17 +92,16 @@ func carries(items []json.RawMessage, mark string) bool {
 }
 
 func (t *Issues) open(ctx context.Context, key string, target hostile.Slug, title, text string, assignees []string) error {
-	mark := marker(key)
 	filed, err := t.client.all(ctx, "/repos/"+target.String()+"/issues?state=all&labels="+label)
 	if err != nil {
 		return err
 	}
-	if carries(filed, mark) {
+	if carries(filed, key) {
 		return nil
 	}
 	issue := map[string]any{
 		"title":     title,
-		"body":      text + "\n\n" + mark + "\n",
+		"body":      text + "\n\n" + marker(key) + "\n",
 		"labels":    []string{label},
 		"assignees": assignees,
 	}
@@ -109,15 +117,14 @@ func (t *Issues) askOnPull(ctx context.Context, key string, question effect.Ques
 			return err
 		}
 	}
-	mark := marker(key)
 	comments, err := t.client.all(ctx, thread+"/comments")
 	if err != nil {
 		return err
 	}
-	if carries(comments, mark) {
+	if carries(comments, key) {
 		return nil
 	}
-	text := t.mention() + question.Question + "\n\n" + quoted(question.Body) + "\n\n" + mark + "\n"
+	text := t.mention() + question.Question + "\n\n" + quoted(question.Body) + "\n\n" + marker(key) + "\n"
 	return t.client.write(ctx, http.MethodPost, thread+"/comments", map[string]string{"body": text}, nil)
 }
 
@@ -185,7 +192,7 @@ func (t *Issues) closes(ctx context.Context, closing effect.Closing) ([]issueEnt
 		if json.Unmarshal(item, &issue) != nil || issue.isPull() || issue.Body == nil {
 			continue
 		}
-		if slices.ContainsFunc(closing.Keys, func(key string) bool { return strings.Contains(*issue.Body, marker(key)) }) {
+		if slices.ContainsFunc(closing.Keys, func(key string) bool { return carriesKey(*issue.Body, key) }) {
 			found = append(found, issue)
 		}
 	}
@@ -202,13 +209,12 @@ func (t *Issues) close(ctx context.Context, key string, closing effect.Closing, 
 		return fmt.Errorf("an issue in %s came back with no number, so it cannot be closed: this is a bug in almanac or a change in GitHub's API", closing.Target)
 	}
 	thread := fmt.Sprintf("/repos/%s/issues/%d", closing.Target, issue.Number)
-	mark := marker(key)
 	comments, err := t.client.all(ctx, thread+"/comments")
 	if err != nil {
 		return err
 	}
-	if !carries(comments, mark) {
-		text := "Closing on this evidence:\n\n" + fence.Text(closing.Evidence) + "\n\n" + mark + "\n"
+	if !carries(comments, key) {
+		text := "Closing on this evidence:\n\n" + fence.Text(closing.Evidence) + "\n\n" + marker(key) + "\n"
 		if err := t.client.write(ctx, http.MethodPost, thread+"/comments", map[string]string{"body": text}, nil); err != nil {
 			return err
 		}

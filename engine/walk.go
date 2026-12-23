@@ -446,7 +446,11 @@ func (w *walk) resolve(ctx context.Context, r model.ResolveEffect) ([]effect.Eff
 	}
 	var item effect.Item
 	if r.Named != "" {
-		name, err := typed[hostile.Slug](ctx, w, r.Named)
+		text, err := w.key(ctx, []model.Ref{r.Named})
+		if err != nil {
+			return nil, err
+		}
+		name, err := hostile.ParseSlug(text)
 		if err != nil {
 			return nil, err
 		}

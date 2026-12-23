@@ -23,6 +23,10 @@ func titleClean(t reflect.Type) bool {
 	return t == slugType || t == shaType || number(t) || t.Kind() == reflect.Bool
 }
 
+func whole(t reflect.Type) bool {
+	return number(t) && t.Kind() != reflect.Float32 && t.Kind() != reflect.Float64
+}
+
 func number(t reflect.Type) bool {
 	switch t.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
