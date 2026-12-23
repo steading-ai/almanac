@@ -28,6 +28,7 @@ import (
 	"github.com/ivy/almanac/sandbox"
 	"github.com/ivy/almanac/sandbox/fake"
 	"github.com/ivy/almanac/store"
+	"github.com/ivy/almanac/store/lease"
 	"github.com/ivy/almanac/store/postgres"
 	"github.com/ivy/almanac/workflow"
 )
@@ -59,6 +60,17 @@ func liveRuntime(ctx context.Context, url, almanac string, forge *almanactest.Fa
 	set.UseHarness(harness)
 	options = append([]runtime.Option{runtime.WithStore(st), runtime.InMode(effect.Live), runtime.WithLogger(logger())}, options...)
 	return runtime.New([]workflow.Registered{holding}, set, options...)
+}
+
+// leased is a runtime option for the lease run takes, on a database url reaches.
+func leased(ctx context.Context, url string) runtime.Option {
+	GinkgoHelper()
+	st, err := postgres.Connect(ctx, url, "daemon")
+	Expect(err).NotTo(HaveOccurred())
+	DeferCleanup(st.Close)
+	l := lease.New(st.Roster(), lease.Handover)
+	DeferCleanup(l.Close)
+	return runtime.WithLease(l)
 }
 
 // sandboxing is an agent that works in a sandbox until its run ends, then ends the sandbox, as
@@ -224,7 +236,7 @@ var _ = Describe("The daemon", Label("db"), func() {
 		forge := &almanactest.FakeForge{}
 		health := &app.Health{}
 		stop := running(&app.Daemon{
-			Runtime: liveRuntime(ctx, proxy.url, "daemon", forge, almanactest.Replying(okReply)),
+			Runtime: liveRuntime(ctx, proxy.url, "daemon", forge, almanactest.Replying(okReply), leased(ctx, proxy.url)),
 			Cursor:  c, Health: health, Logger: logger(),
 			Backoff: app.Backoff{First: 50 * time.Millisecond, Longest: 200 * time.Millisecond},
 		})
@@ -255,7 +267,7 @@ var _ = Describe("The daemon", Label("db"), func() {
 			forge, gated := &almanactest.FakeForge{}, almanactest.Replying(okReply).Gated()
 			health := &app.Health{}
 			DeferCleanup(running(&app.Daemon{
-				Runtime: liveRuntime(ctx, proxy.url, "daemon", forge, gated),
+				Runtime: liveRuntime(ctx, proxy.url, "daemon", forge, gated, leased(ctx, proxy.url)),
 				Cursor:  c, Health: health, Logger: logger(), Grace: time.Second,
 				Backoff: app.Backoff{First: 50 * time.Millisecond, Longest: 200 * time.Millisecond},
 			}))

@@ -88,6 +88,59 @@ func (q *Queries) AddTrace(ctx context.Context, arg AddTraceParams) error {
 	return err
 }
 
+const beat = `-- name: Beat :many
+WITH moved AS (
+    UPDATE workers m SET beat = m.beat + 1 WHERE m.almanac = $1 AND m.id = $2
+    RETURNING m.id
+)
+SELECT w.id, w.beat, EXISTS (SELECT 1 FROM moved)::boolean AS listed,
+       coalesce(l.holder, '')::text AS holder, coalesce(l.term, 0)::bigint AS term
+FROM workers w LEFT JOIN leases l ON l.almanac = w.almanac
+WHERE w.almanac = $1
+`
+
+type BeatParams struct {
+	Almanac string
+	Worker  string
+}
+
+type BeatRow struct {
+	ID     string
+	Beat   int64
+	Listed bool
+	Holder string
+	Term   int64
+}
+
+// Moves a worker's counter, and returns the roll as it was just before. Listed is whether the
+// worker was there to move it. The two are one statement, so that a database that
+// answers a reader and refuses writes shows nobody to be standing still.
+func (q *Queries) Beat(ctx context.Context, arg BeatParams) ([]BeatRow, error) {
+	rows, err := q.db.Query(ctx, beat, arg.Almanac, arg.Worker)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BeatRow
+	for rows.Next() {
+		var i BeatRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Beat,
+			&i.Listed,
+			&i.Holder,
+			&i.Term,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const delivered = `-- name: Delivered :exec
 UPDATE outbox SET status = 'applied', applied_at = now()
 WHERE key = $1 AND almanac = $2
@@ -349,11 +402,34 @@ func (q *Queries) Held(ctx context.Context, arg HeldParams) ([]HeldRow, error) {
 	return items, nil
 }
 
+const holding = `-- name: Holding :one
+SELECT w.id FROM workers w JOIN leases l ON l.almanac = w.almanac AND l.holder = w.id
+WHERE w.almanac = $1 AND w.id = $2
+FOR KEY SHARE OF w
+`
+
+type HoldingParams struct {
+	Almanac string
+	Worker  string
+}
+
+// Whether a worker holds the lease. Its row stays until the transaction ends, so it cannot be
+// removed, and the lease taken from it, in between. A beat does not wait for this lock.
+func (q *Queries) Holding(ctx context.Context, arg HoldingParams) (string, error) {
+	row := q.db.QueryRow(ctx, holding, arg.Almanac, arg.Worker)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const interrupt = `-- name: Interrupt :many
 WITH interrupted AS (
     UPDATE runs SET status = 'interrupted', finished_at = now()
-    WHERE almanac = $1 AND status = 'running' AND NOT id = ANY($2::text[])
-    RETURNING seq, id, workflow, key, payload, origin, depth
+    WHERE runs.almanac = $1 AND runs.status = 'running' AND NOT runs.id = ANY($2::text[])
+      AND ($3::text IS NULL OR runs.worker = $3::text OR NOT EXISTS (
+        SELECT 1 FROM workers w WHERE w.almanac = runs.almanac AND w.id = runs.worker
+      ))
+    RETURNING runs.seq, runs.id, runs.workflow, runs.key, runs.payload, runs.origin, runs.depth
 )
 SELECT id, workflow, key, payload, origin, depth FROM interrupted ORDER BY seq
 `
@@ -361,6 +437,7 @@ SELECT id, workflow, key, payload, origin, depth FROM interrupted ORDER BY seq
 type InterruptParams struct {
 	Almanac string
 	Working []string
+	Worker  pgtype.Text
 }
 
 type InterruptRow struct {
@@ -372,9 +449,11 @@ type InterruptRow struct {
 	Depth    int32
 }
 
-// Ends the runs left running that nobody is working, in the order they started.
+// Ends the runs left running that nobody is working, in the order they started. Of the runs of
+// the worker asking, those are the ones not in working; of the others, those whose worker is not
+// listed, or that name none. A null worker is the only process there is.
 func (q *Queries) Interrupt(ctx context.Context, arg InterruptParams) ([]InterruptRow, error) {
-	rows, err := q.db.Query(ctx, interrupt, arg.Almanac, arg.Working)
+	rows, err := q.db.Query(ctx, interrupt, arg.Almanac, arg.Working, arg.Worker)
 	if err != nil {
 		return nil, err
 	}
@@ -398,6 +477,20 @@ func (q *Queries) Interrupt(ctx context.Context, arg InterruptParams) ([]Interru
 		return nil, err
 	}
 	return items, nil
+}
+
+const join = `-- name: Join :exec
+INSERT INTO workers (almanac, id) VALUES ($1, $2)
+`
+
+type JoinParams struct {
+	Almanac string
+	Worker  string
+}
+
+func (q *Queries) Join(ctx context.Context, arg JoinParams) error {
+	_, err := q.db.Exec(ctx, join, arg.Almanac, arg.Worker)
+	return err
 }
 
 const link = `-- name: Link :exec
@@ -582,6 +675,25 @@ func (q *Queries) Recorded(ctx context.Context, arg RecordedParams) (json.RawMes
 	return value, err
 }
 
+const remove = `-- name: Remove :execrows
+DELETE FROM workers WHERE almanac = $1 AND id = $2 AND beat = $3
+`
+
+type RemoveParams struct {
+	Almanac string
+	Worker  string
+	Beat    int64
+}
+
+// A beat that lands first moves the counter, and this then removes nothing.
+func (q *Queries) Remove(ctx context.Context, arg RemoveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, remove, arg.Almanac, arg.Worker, arg.Beat)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const requeue = `-- name: Requeue :exec
 INSERT INTO pending (almanac, workflow, key, payload, subjects, lane, origin, depth)
 SELECT $1, $2, $3, $4,
@@ -749,8 +861,8 @@ func (q *Queries) RunsSince(ctx context.Context, arg RunsSinceParams) ([]RunsSin
 }
 
 const startRun = `-- name: StartRun :one
-INSERT INTO runs (almanac, workflow, key, payload, origin, depth, status, started_at)
-VALUES ($1, $2, $3, $4, $5, $6, 'running', $7)
+INSERT INTO runs (almanac, workflow, key, payload, origin, depth, status, started_at, worker)
+VALUES ($1, $2, $3, $4, $5, $6, 'running', $7, $8)
 RETURNING id
 `
 
@@ -762,6 +874,7 @@ type StartRunParams struct {
 	Origin    string
 	Depth     int32
 	StartedAt time.Time
+	Worker    pgtype.Text
 }
 
 func (q *Queries) StartRun(ctx context.Context, arg StartRunParams) (string, error) {
@@ -773,6 +886,7 @@ func (q *Queries) StartRun(ctx context.Context, arg StartRunParams) (string, err
 		arg.Origin,
 		arg.Depth,
 		arg.StartedAt,
+		arg.Worker,
 	)
 	var id string
 	err := row.Scan(&id)
@@ -813,6 +927,29 @@ func (q *Queries) StartedSince(ctx context.Context, arg StartedSinceParams) ([]S
 		return nil, err
 	}
 	return items, nil
+}
+
+const take = `-- name: Take :one
+INSERT INTO leases (almanac, holder, term) VALUES ($1, $2, 1)
+ON CONFLICT (almanac) DO UPDATE SET holder = EXCLUDED.holder, term = leases.term + 1
+WHERE leases.holder = $3
+  AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.almanac = leases.almanac AND w.id = leases.holder)
+RETURNING term
+`
+
+type TakeParams struct {
+	Almanac string
+	Worker  string
+	Last    string
+}
+
+// Gives a worker the lease if the last holder still has it and is not listed. No row means it
+// was not free.
+func (q *Queries) Take(ctx context.Context, arg TakeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, take, arg.Almanac, arg.Worker, arg.Last)
+	var term int64
+	err := row.Scan(&term)
+	return term, err
 }
 
 const traces = `-- name: Traces :many

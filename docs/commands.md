@@ -78,7 +78,7 @@ An almanac adds verbs of its own after these, and `--help` lists them. The Go `a
 
 Every command starts by checking each workflow model; a binary whose model the checker refuses prints every problem and exits `1`. Every command but `synth` and `explain` then reads config, sets up providers, and refuses to go on if a provider a workflow needs is missing. Effects apply only with `ALMANAC_MODE=live`, `--dry-run` always wins over it, and `ALMANAC_READ_ONLY` makes every command a dry run that writes nothing and calls no model. See [Configuration](configuration.md#the-go-almanac).
 
-`backfill` and `simulate` keep their state in the database `DATABASE_URL` names, or in memory without one. They are safe beside a running daemon: one process at a time runs and delivers for an almanac, and when that is a daemon, they only queue, and say that it will run what they queued. Beside a live daemon, `--dry-run` still runs what it finds itself, because a dry run keeps rows of its own. Only `run` recovers interrupted work, when it starts and as it goes.
+`backfill` and `simulate` keep their state in the database `DATABASE_URL` names, or in memory without one. They are safe beside a running daemon: one process at a time runs and delivers for an almanac, and when that is a daemon, they only queue, and say that it will run what they queued. If the process that last ran the almanac crashed, they first wait 15 seconds to be sure that it is gone. Beside a live daemon, `--dry-run` still runs what it finds itself, because a dry run keeps rows of its own. Only `run` recovers interrupted work, when it starts and as it goes.
 
 ### Output
 

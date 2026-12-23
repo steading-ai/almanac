@@ -164,22 +164,25 @@ func (r *Runtime) Ping(ctx context.Context) error {
 
 // Recover requeues the runs marked running that nobody is working: those a dead process left,
 // and one whose claim was committed without its answer reaching this process. It returns how
-// many. With a lease, it recovers nothing unless this process holds it and no other could still
-// be working a run. Without one, the caller must know there is no other process.
+// many. With a lease, it recovers nothing unless this process holds it, and leaves the runs of
+// every other process that is not known to be gone. Without one, the caller must know there is no
+// other process.
 func (r *Runtime) Recover(ctx context.Context) (int, error) {
-	if r.lease != nil {
-		if _, err := r.term(ctx); errors.Is(err, ErrHeldElsewhere) {
-			return 0, nil
-		} else if err != nil {
-			return 0, err
-		}
-		if alone, err := r.lease.Alone(ctx); err != nil || !alone {
-			return 0, err
-		}
+	requeued, err := r.requeue(ctx)
+	if errors.Is(err, ErrHeldElsewhere) {
+		return 0, nil
+	}
+	return requeued, err
+}
+
+func (r *Runtime) requeue(ctx context.Context) (int, error) {
+	term, err := r.term(ctx)
+	if err != nil {
+		return 0, err
 	}
 	r.working.claiming.Lock()
 	defer r.working.claiming.Unlock()
-	return r.store.Recover(ctx, r.working.list()...)
+	return r.store.Recover(ctx, term.Worker, r.working.list()...)
 }
 
 // RunsFor is the runs linked to a subject, oldest first.

@@ -142,10 +142,11 @@ func (r *Runtime) work(ctx context.Context, budgets []store.Budget, report func(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := r.term(ctx); err != nil {
+		term, err := r.term(ctx)
+		if err != nil {
 			return err
 		}
-		claim, err := r.claim(ctx, budgets)
+		claim, err := r.claim(ctx, term.Worker, budgets)
 		switch {
 		case err != nil:
 			return err
@@ -164,8 +165,8 @@ func (r *Runtime) work(ctx context.Context, budgets []store.Budget, report func(
 	return nil
 }
 
-// claim claims the next run, noting that this process is working it.
-func (r *Runtime) claim(ctx context.Context, budgets []store.Budget) (store.Claim, error) {
+// claim claims the next run as worker, noting that this process is working it.
+func (r *Runtime) claim(ctx context.Context, worker string, budgets []store.Budget) (store.Claim, error) {
 	r.working.claiming.RLock()
 	defer r.working.claiming.RUnlock()
 	claim, err := r.store.Claim(ctx, store.ClaimRequest{
@@ -175,6 +176,7 @@ func (r *Runtime) claim(ctx context.Context, budgets []store.Budget) (store.Clai
 		Now:     r.clock.Now(),
 		Alert:   r.budgetAlert,
 		Mode:    r.mode,
+		Worker:  worker,
 	})
 	if err == nil && claim.Run != nil {
 		r.working.began(claim.Run.ID)

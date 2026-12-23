@@ -8,24 +8,20 @@ import (
 
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/runtime"
+	"github.com/ivy/almanac/store"
 	"github.com/ivy/almanac/workflow"
 )
 
 // scriptedLease is held in each of terms in turn, once per question, and then in the last.
-type scriptedLease struct {
-	terms []int64
-	alone bool
-}
+type scriptedLease struct{ terms []int64 }
 
-func (l *scriptedLease) Hold(context.Context) (int64, error) {
+func (l *scriptedLease) Hold(context.Context) (store.Term, error) {
 	term := l.terms[0]
 	if len(l.terms) > 1 {
 		l.terms = l.terms[1:]
 	}
-	return term, nil
+	return store.Term{ID: term}, nil
 }
-
-func (l *scriptedLease) Alone(context.Context) (bool, error) { return l.alone, nil }
 
 // describeLease is one process running and delivering at a time (R-54).
 func describeLease(w *world) {
@@ -74,26 +70,14 @@ func describeLease(w *world) {
 		gomega.Expect(w.tracker.Calls()).To(gomega.HaveLen(1))
 	})
 
-	ginkgo.DescribeTable("recovers runs only when no other process could be working them",
-		func(term int64, alone bool, requeued int) {
-			crash, cancel := context.WithCancel(w.ctx)
-			w.harness.Gated()
-			before := leased(&scriptedLease{terms: []int64{1}})
-			w.ingest(before, pr("d1", "owner/repo"))
-			stopped := make(chan struct{})
-			go func() {
-				defer close(stopped)
-				_, _ = before.Drain(crash)
-			}()
-			gomega.Eventually(w.harness.Calls).WithTimeout(within).Should(gomega.Equal(1))
-			gomega.Expect(leased(&scriptedLease{terms: []int64{term}, alone: alone}).Recover(w.ctx)).To(gomega.Equal(requeued))
-			cancel()
-			gomega.Eventually(stopped).WithTimeout(within).Should(gomega.BeClosed())
-		},
-		ginkgo.Entry("another holds the lease", int64(0), false, 0),
-		ginkgo.Entry("it holds the lease, and a former holder is still there", int64(1), false, 0),
-		ginkgo.Entry("it holds the lease alone", int64(1), true, 1),
-	)
+	ginkgo.It("a run whose process lost the lease holds no commit, and is left for the new holder", func() {
+		rt := w.runtime([]workflow.Registered{holdsThenDecides}, runtime.InMode(effect.Live), runtime.WithLease(&scriptedLease{terms: []int64{1, 0}}))
+		w.ingest(rt, pr("d1", "owner/repo"))
+		outcomes, err := rt.Drain(w.ctx)
+		gomega.Expect(err).To(gomega.MatchError(runtime.ErrHeldElsewhere))
+		gomega.Expect(outcomes).To(gomega.BeEmpty(), "it did not fail, so nothing was recorded for it")
+		gomega.Expect(w.forge.Calls()).To(gomega.BeEmpty())
+	})
 }
 
 // interrupting is a lease whose second question finds that then has happened.
@@ -103,7 +87,7 @@ type interrupting struct {
 	asked int
 }
 
-func (l *interrupting) Hold(ctx context.Context) (int64, error) {
+func (l *interrupting) Hold(ctx context.Context) (store.Term, error) {
 	if l.asked++; l.asked == 2 {
 		l.then()
 	}

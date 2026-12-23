@@ -24,6 +24,42 @@ SELECT EXISTS (
 -- Claims are rare and short, so one at a time keeps budget counts exact.
 SELECT pg_advisory_xact_lock(hashtext(@almanac));
 
+-- name: Holding :one
+-- Whether a worker holds the lease. Its row stays until the transaction ends, so it cannot be
+-- removed, and the lease taken from it, in between. A beat does not wait for this lock.
+SELECT w.id FROM workers w JOIN leases l ON l.almanac = w.almanac AND l.holder = w.id
+WHERE w.almanac = @almanac AND w.id = @worker
+FOR KEY SHARE OF w;
+
+-- name: Join :exec
+INSERT INTO workers (almanac, id) VALUES (@almanac, @worker);
+
+-- name: Beat :many
+-- Moves a worker's counter, and returns the roll as it was just before. Listed is whether the
+-- worker was there to move it. The two are one statement, so that a database that
+-- answers a reader and refuses writes shows nobody to be standing still.
+WITH moved AS (
+    UPDATE workers m SET beat = m.beat + 1 WHERE m.almanac = @almanac AND m.id = @worker
+    RETURNING m.id
+)
+SELECT w.id, w.beat, EXISTS (SELECT 1 FROM moved)::boolean AS listed,
+       coalesce(l.holder, '')::text AS holder, coalesce(l.term, 0)::bigint AS term
+FROM workers w LEFT JOIN leases l ON l.almanac = w.almanac
+WHERE w.almanac = @almanac;
+
+-- name: Remove :execrows
+-- A beat that lands first moves the counter, and this then removes nothing.
+DELETE FROM workers WHERE almanac = @almanac AND id = @worker AND beat = @beat;
+
+-- name: Take :one
+-- Gives a worker the lease if the last holder still has it and is not listed. No row means it
+-- was not free.
+INSERT INTO leases (almanac, holder, term) VALUES (@almanac, @worker, 1)
+ON CONFLICT (almanac) DO UPDATE SET holder = EXCLUDED.holder, term = leases.term + 1
+WHERE leases.holder = @last
+  AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.almanac = leases.almanac AND w.id = leases.holder)
+RETURNING term;
+
 -- name: StartedSince :many
 SELECT workflow, count(*)::integer AS started FROM runs
 WHERE almanac = @almanac AND started_at > @since
@@ -75,8 +111,8 @@ LIMIT 1
 FOR UPDATE OF p;
 
 -- name: StartRun :one
-INSERT INTO runs (almanac, workflow, key, payload, origin, depth, status, started_at)
-VALUES (@almanac, @workflow, @key, @payload, @origin, @depth, 'running', @started_at)
+INSERT INTO runs (almanac, workflow, key, payload, origin, depth, status, started_at, worker)
+VALUES (@almanac, @workflow, @key, @payload, @origin, @depth, 'running', @started_at, @worker)
 RETURNING id;
 
 -- name: Dequeue :exec
@@ -169,11 +205,16 @@ WHERE r.seq = (
   );
 
 -- name: Interrupt :many
--- Ends the runs left running that nobody is working, in the order they started.
+-- Ends the runs left running that nobody is working, in the order they started. Of the runs of
+-- the worker asking, those are the ones not in working; of the others, those whose worker is not
+-- listed, or that name none. A null worker is the only process there is.
 WITH interrupted AS (
     UPDATE runs SET status = 'interrupted', finished_at = now()
-    WHERE almanac = @almanac AND status = 'running' AND NOT id = ANY(@working::text[])
-    RETURNING seq, id, workflow, key, payload, origin, depth
+    WHERE runs.almanac = @almanac AND runs.status = 'running' AND NOT runs.id = ANY(@working::text[])
+      AND (sqlc.narg(worker)::text IS NULL OR runs.worker = sqlc.narg(worker)::text OR NOT EXISTS (
+        SELECT 1 FROM workers w WHERE w.almanac = runs.almanac AND w.id = runs.worker
+      ))
+    RETURNING runs.seq, runs.id, runs.workflow, runs.key, runs.payload, runs.origin, runs.depth
 )
 SELECT id, workflow, key, payload, origin, depth FROM interrupted ORDER BY seq;
 

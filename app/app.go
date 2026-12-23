@@ -21,6 +21,7 @@ import (
 	"github.com/ivy/almanac/model"
 	"github.com/ivy/almanac/providers"
 	"github.com/ivy/almanac/runtime"
+	"github.com/ivy/almanac/store/lease"
 	"github.com/ivy/almanac/vocab"
 	"github.com/ivy/almanac/workflow"
 )
@@ -57,6 +58,8 @@ type Almanac struct {
 
 	// grace is how long an in-flight run gets once run is asked to stop.
 	grace time.Duration
+	// handover is how long another process must be silent before it is taken for dead.
+	handover time.Duration
 }
 
 // Setting is what one invocation of a binary runs with.
@@ -172,6 +175,14 @@ func (a *Almanac) providers(ctx context.Context, s Setting) (*providers.Set, err
 		return providers.New(), nil
 	}
 	return set, nil
+}
+
+// handoverOrDefault is how long another process must be silent before it is taken for dead.
+func (a *Almanac) handoverOrDefault() time.Duration {
+	if a.handover > 0 {
+		return a.handover
+	}
+	return lease.Handover
 }
 
 // graceOrDefault is how long an in-flight run gets once run is asked to stop.

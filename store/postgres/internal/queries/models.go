@@ -11,6 +11,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Lease struct {
+	Almanac string
+	Holder  string
+	Term    int64
+}
+
 type Ledger struct {
 	Almanac  string
 	Workflow string
@@ -60,6 +66,7 @@ type Run struct {
 	StartedAt  time.Time
 	FinishedAt pgtype.Timestamptz
 	Failed     bool
+	Worker     pgtype.Text
 }
 
 type RunLog struct {
@@ -85,4 +92,10 @@ type Tripped struct {
 	Almanac   string
 	Workflow  string
 	TrippedAt time.Time
+}
+
+type Worker struct {
+	Almanac string
+	ID      string
+	Beat    int64
 }

@@ -36,6 +36,8 @@ type Store interface {
 	// considered. A key with a running run, or with effects of its last run
 	// still undelivered, is not claimable. A budget that trips records its
 	// alert in the same atomic step, so a trip is never reported and unasked.
+	// A request naming a worker that does not hold the lease starts nothing,
+	// and its error matches ErrHeldElsewhere.
 	Claim(ctx context.Context, request ClaimRequest) (Claim, error)
 
 	// Traces is what was done to a key after since, oldest first.
@@ -76,11 +78,16 @@ type Store interface {
 	// way, has effects to deliver, or has an event waiting behind it.
 	Fruitless(ctx context.Context, workflow, key string) (time.Time, bool, error)
 
-	// Recover requeues the runs left running by a crash or a lost claim, and
-	// not those in except, which are being worked. A newer event already
+	// Recover requeues, for the worker holding the lease, the runs left running
+	// that nobody is working: its own but for those in working, and those of
+	// workers the Roster does not list. An empty worker is the only process
+	// there is, so every run not in working is left over. A newer event already
 	// waiting for a run's key stands in for it. It returns how many runs it
-	// ended.
-	Recover(ctx context.Context, except ...string) (int, error)
+	// ended. The error of a worker without the lease matches ErrHeldElsewhere.
+	Recover(ctx context.Context, worker string, working ...string) (int, error)
+
+	// Roster opens the scope's roster of processes. Close it when done.
+	Roster() Roster
 
 	// Run is the run with an ID, and false if this scope has none.
 	Run(ctx context.Context, runID string) (Run, bool, error)
@@ -239,6 +246,9 @@ type ClaimRequest struct {
 	Overall config.Cap
 	Window  time.Duration
 	Now     time.Time
+	// Worker is the claiming process on the Roster, which the run then belongs
+	// to. It must hold the lease. Empty is the only process there is.
+	Worker string
 	// Alert is what to deliver when a budget trips. A nil Alert, or a nil
 	// answer, delivers nothing.
 	Alert func(Tripped) (*Alert, error)

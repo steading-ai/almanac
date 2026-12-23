@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -35,11 +36,11 @@ func (r *Runtime) newCx(run store.Run, w workflow.Registered) *runCx {
 	return &runCx{rt: r, run: run, may: w.May(), agents: w.Agents(), counts: map[string]int{}}
 }
 
-// persist is Runtime.persist, noting a store that stayed lost: the run must not then end as
-// failed, because nothing is wrong with it.
+// persist is Runtime.persist, noting a store that stayed lost, or a lease another process took:
+// the run must not then end as failed, because nothing is wrong with it.
 func (c *runCx) persist(ctx context.Context, attempt func(context.Context) error) error {
 	err := c.rt.persist(ctx, attempt)
-	if err != nil && unavailable(err) {
+	if err != nil && (unavailable(err) || errors.Is(err, ErrHeldElsewhere)) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.lost = err
@@ -169,9 +170,32 @@ func (c *runCx) Hold(ctx context.Context, status string, repo hostile.Slug, sha 
 		if err != nil {
 			return false, err
 		}
-		return true, forge.Attest(ctx, key, effect.Attest{Context: status, State: effect.Pending, Repo: repo, Sha: sha})
+		return true, c.whileHolding(ctx, func(ctx context.Context) error {
+			return forge.Attest(ctx, key, effect.Attest{Context: status, State: effect.Pending, Repo: repo, Sha: sha})
+		})
 	})
 	return err
+}
+
+// whileHolding writes to the outside in the middle of a run, only while this process holds the
+// lease. A run that lost its process's lease was, or will be, given to another.
+func (c *runCx) whileHolding(ctx context.Context, write func(context.Context) error) error {
+	for {
+		var term store.Term
+		err := c.persist(ctx, func(ctx context.Context) (err error) {
+			term, err = c.rt.term(ctx)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		writing, done := term.During(ctx)
+		err = write(writing)
+		done()
+		if err == nil || !term.Over() {
+			return err
+		}
+	}
 }
 
 // Screen implements workflow.Cx.

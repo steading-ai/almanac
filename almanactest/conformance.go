@@ -36,9 +36,9 @@ import (
 // workflows written by hand as workflow.Coded values where a Rust test writes its own. A spec needing PostgreSQL carries the db label, so wrap the call for
 // PostgreSQL in a container labelled db.
 //
-// Processes opens another process's lease, and is nil for a store without one. Outage has the
-// store refuse everybody until restore.
-func Conformance(fresh storetest.Fresh, processes func(handover time.Duration) Process, outage func() (restore func())) {
+// Outage has the stores from fresh refuse everybody until restore. See Breaker for a store that
+// cannot be made to.
+func Conformance(fresh storetest.Fresh, outage func() (restore func())) {
 	w := &world{}
 	ginkgo.BeforeEach(func(sc ginkgo.SpecContext) {
 		ctx := context.WithoutCancel(sc)
@@ -51,7 +51,6 @@ func Conformance(fresh storetest.Fresh, processes func(handover time.Duration) P
 			forge:      &FakeForge{},
 			tracker:    &FakeTracker{},
 			registry:   &definitions.FakeRegistry{},
-			processes:  processes,
 			outage:     outage,
 		}
 	})
@@ -71,13 +70,6 @@ func Conformance(fresh storetest.Fresh, processes func(handover time.Duration) P
 // scope is the almanac every scenario runs as, unless it says otherwise.
 const scope = "almanac"
 
-// Process is one of several processes of an almanac.
-type Process struct {
-	Lease store.Lease
-	// Crash ends the process's hold on the store as its death does, with nothing said.
-	Crash func()
-}
-
 // world is one scenario's fakes and stores.
 type world struct {
 	ctx        context.Context
@@ -88,7 +80,6 @@ type world struct {
 	forge      *FakeForge
 	tracker    *FakeTracker
 	registry   *definitions.FakeRegistry
-	processes  func(handover time.Duration) Process
 	outage     func() (restore func())
 }
 

@@ -51,6 +51,12 @@ type Store struct {
 	ledger   map[slot][]store.Trace
 	nextSeq  int
 	nextRun  int
+	// workers is each listed worker's counter, claimed the worker each run
+	// belongs to, and holder and term the lease.
+	workers map[string]int64
+	claimed map[string]string
+	holder  string
+	term    int64
 }
 
 type start struct {
@@ -73,6 +79,8 @@ func New() *Store {
 		subjects: map[workflow.Subject][]string{},
 		log:      map[recording]json.RawMessage{},
 		ledger:   map[slot][]store.Trace{},
+		workers:  map[string]int64{},
+		claimed:  map[string]string{},
 	}
 }
 
@@ -124,6 +132,9 @@ func (s *Store) enqueue(at slot, event store.Event) {
 func (s *Store) Claim(_ context.Context, request store.ClaimRequest) (store.Claim, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.holding(request.Worker); err != nil {
+		return store.Claim{}, err
+	}
 	since := request.Now.Add(-request.Window)
 	if limit, capped := request.Overall.Value(); capped && s.startedSince("", since) >= limit {
 		held := 0
@@ -176,6 +187,7 @@ func (s *Store) Claim(_ context.Context, request store.ClaimRequest) (store.Clai
 	s.started = append(s.started, start{workflow: next.workflow, run: run.ID, at: request.Now})
 	s.running[*next] = run.ID
 	s.runs[run.ID] = run
+	s.claimed[run.ID] = request.Worker
 	for _, subject := range first.event.Subjects {
 		s.link(subject, run.ID)
 	}
@@ -421,14 +433,18 @@ func (s *Store) Fruitless(_ context.Context, workflow, key string) (time.Time, b
 }
 
 // Recover implements store.Store.
-func (s *Store) Recover(_ context.Context, except ...string) (int, error) {
+func (s *Store) Recover(_ context.Context, worker string, working ...string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.holding(worker); err != nil {
+		return 0, err
+	}
 	interrupted := 0
 	// Requeue in the order the runs started, so recovery keeps oldest first.
 	ids := make([]string, 0, len(s.running))
 	for _, id := range s.running {
-		if !slices.Contains(except, id) {
+		_, listed := s.workers[s.claimed[id]]
+		if !slices.Contains(working, id) && (worker == "" || s.claimed[id] == worker || !listed) {
 			ids = append(ids, id)
 		}
 	}

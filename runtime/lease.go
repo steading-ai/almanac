@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"sync"
 
@@ -11,7 +10,7 @@ import (
 
 // ErrHeldElsewhere is what Drain, Deliver and Settle return when another process holds the
 // almanac's lease. That process runs and delivers whatever is queued.
-var ErrHeldElsewhere = errors.New("another process is running this almanac, and will run and deliver what is queued")
+var ErrHeldElsewhere = store.ErrHeldElsewhere
 
 // WithLease has the runtime run, deliver and recover only while it holds l. Two processes that
 // both delivered would apply an effect twice, since a forge is asked whether an effect is there
@@ -19,12 +18,13 @@ var ErrHeldElsewhere = errors.New("another process is running this almanac, and 
 func WithLease(l store.Lease) Option { return func(r *Runtime) { r.lease = l } }
 
 // term is the term the runtime holds its lease in, and ErrHeldElsewhere if it does not.
-func (r *Runtime) term(ctx context.Context) (int64, error) {
+// Without a lease it is the zero Term, which never ends.
+func (r *Runtime) term(ctx context.Context) (store.Term, error) {
 	if r.lease == nil {
-		return 0, nil
+		return store.Term{}, nil
 	}
 	term, err := r.lease.Hold(ctx)
-	if err == nil && term == 0 {
+	if err == nil && term == (store.Term{}) {
 		err = ErrHeldElsewhere
 	}
 	return term, err

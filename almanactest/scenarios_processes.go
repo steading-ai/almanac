@@ -2,6 +2,8 @@ package almanactest
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/onsi/ginkgo/v2"
@@ -10,6 +12,8 @@ import (
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/providers"
 	"github.com/ivy/almanac/runtime"
+	"github.com/ivy/almanac/store"
+	"github.com/ivy/almanac/store/storetest"
 	"github.com/ivy/almanac/workflow"
 )
 
@@ -20,25 +24,23 @@ const handover = 2 * time.Second
 // describeProcesses is several processes of one almanac, across crashes and outages (R-54).
 func describeProcesses(w *world) {
 	updates := []workflow.Registered{dependencyUpdates}
-	ginkgo.BeforeEach(func() {
-		if w.processes == nil {
-			ginkgo.Skip("this store has no lease")
-		}
-		w.registry.ChecksFail = true
-	})
-	process := func() (*runtime.Runtime, Process) {
-		p := w.processes(handover)
-		rt := w.runtime(updates, runtime.InMode(effect.Live), runtime.WithLease(p.Lease))
+	ginkgo.BeforeEach(func() { w.registry.ChecksFail = true })
+	processOn := func(forge effect.Forge) (*runtime.Runtime, *storetest.Process) {
+		p := storetest.NewProcess(w.open(scope), handover)
+		set := w.providers()
+		providers.Provide(set, forge)
+		rt := w.runtimeWith(set, updates, runtime.InMode(effect.Live), runtime.WithLease(p))
 		rt.OutlastStore()
 		return rt, p
 	}
-	holds := func(p Process) {
+	process := func() (*runtime.Runtime, *storetest.Process) { return processOn(w.forge) }
+	holds := func(p *storetest.Process) {
 		ginkgo.GinkgoHelper()
-		gomega.Expect(p.Lease.Hold(w.ctx)).NotTo(gomega.BeZero())
+		gomega.Expect(p.Hold(w.ctx)).NotTo(gomega.BeZero())
 	}
-	stands := func(p Process) {
+	stands := func(p *storetest.Process) {
 		ginkgo.GinkgoHelper()
-		gomega.Expect(p.Lease.Hold(w.ctx)).To(gomega.BeZero())
+		gomega.Expect(p.Hold(w.ctx)).To(gomega.BeZero())
 	}
 	// working has rt claim one event and wait in its paid agent call, until stop.
 	working := func(rt *runtime.Runtime) (ended <-chan []runtime.Outcome, stop func()) {
@@ -77,7 +79,7 @@ func describeProcesses(w *world) {
 		holds(first)
 		stands(standby)
 		_, stop := working(a)
-		first.Crash()
+		first.Cut()
 		stop()
 
 		restarted, _ := process()
@@ -122,16 +124,8 @@ func describeProcesses(w *world) {
 
 	ginkgo.It("a standby applies no effect while its holder is still applying one after an outage", func() {
 		slow := &slowForge{FakeForge: w.forge, entered: make(chan string, 8), leave: make(chan struct{})}
-		process := func() (*runtime.Runtime, Process) {
-			p := w.processes(handover)
-			set := w.providers()
-			providers.Provide[effect.Forge](set, slow)
-			rt := w.runtimeWith(set, updates, runtime.InMode(effect.Live), runtime.WithLease(p.Lease))
-			rt.OutlastStore()
-			return rt, p
-		}
-		a, holder := process()
-		b, standby := process()
+		a, holder := processOn(slow)
+		b, standby := processOn(slow)
 		holds(holder)
 		stands(standby)
 		w.ingest(a, pr("d1", "owner/repo"))
@@ -161,6 +155,85 @@ func describeProcesses(w *world) {
 		}()
 		gomega.Consistently(slow.entered).WithTimeout(3*handover).ShouldNot(gomega.Receive(), "two processes apply at once")
 	})
+
+	ginkgo.It("a holder cut off from the store by itself stops applying before a standby applies", func() {
+		watched := &watchedForge{FakeForge: w.forge}
+		a, holder := processOn(watched)
+		b, standby := processOn(watched)
+		holds(holder)
+		stands(standby)
+		w.ingest(a, pr("d1", "owner/repo"))
+		ran(only(w.drain(a)))
+		done := make(chan error, 1)
+		go func() {
+			_, err := a.Deliver(w.ctx)
+			done <- err
+		}()
+		gomega.Eventually(watched.seen).WithTimeout(within).Should(gomega.Equal([]string{"applying"}))
+		holder.Cut()
+
+		var delivered []runtime.Delivery
+		gomega.Eventually(func() error {
+			var err error
+			delivered, err = b.Deliver(w.ctx)
+			return err
+		}).WithTimeout(4*handover).WithPolling(handover/100).Should(gomega.Succeed(), "the standby takes over")
+		gomega.Expect(delivered).To(gomega.HaveLen(2))
+		gomega.Expect(watched.seen()).To(gomega.Equal([]string{"applying", "cut short", "applying", "applied"}))
+		gomega.Eventually(done).WithTimeout(within).Should(gomega.Receive(gomega.MatchError(store.ErrUnavailable)))
+		gomega.Expect(w.forge.Calls()).To(gomega.HaveLen(1))
+		gomega.Expect(w.tracker.Calls()).To(gomega.HaveLen(1))
+	})
+
+	ginkgo.It("a run given to another process records nothing when its first process ends it", func() {
+		a, holder := process()
+		b, standby := process()
+		holds(holder)
+		stands(standby)
+		ended, _ := working(a)
+		holder.Cut()
+		gomega.Eventually(recovered(b)).WithTimeout(4 * handover).WithPolling(handover / 20).Should(gomega.Equal(1))
+		w.harness.Release()
+		var outcomes []runtime.Outcome
+		gomega.Eventually(ended).WithTimeout(within).Should(gomega.Receive(&outcomes))
+		gomega.Expect(a.EffectsOf(w.ctx, "run-1")).To(gomega.BeEmpty())
+		go w.harness.Release()
+		again := ran(only(w.drain(b)))
+		gomega.Expect(w.deliver(b)).To(gomega.HaveLen(2))
+		gomega.Expect(again.RunID).NotTo(gomega.Equal("run-1"))
+		gomega.Expect(w.forge.Calls()).To(gomega.HaveLen(1))
+	})
+}
+
+// watchedForge has its first write last until its context ends, as a slow request does, and
+// says in order what became of each.
+type watchedForge struct {
+	*FakeForge
+	mu  sync.Mutex
+	log []string
+}
+
+func (f *watchedForge) seen() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.log)
+}
+
+func (f *watchedForge) note(what string) (first bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.log = append(f.log, what)
+	return len(f.log) == 1
+}
+
+func (f *watchedForge) Attest(ctx context.Context, key string, status effect.Attest) error {
+	if f.note("applying") {
+		<-ctx.Done()
+		f.note("cut short")
+		return ctx.Err()
+	}
+	defer f.note("applied")
+	return f.FakeForge.Attest(ctx, key, status)
 }
 
 // slowForge stays inside each write until leave is closed, whatever its context says, as a

@@ -174,6 +174,8 @@ func Conformance(fresh Fresh) {
 		s = spec{ctx: ctx, open: fresh(ctx)}
 	})
 
+	ginkgo.Describe("the lease", func() { describeLease(&s) })
+
 	ginkgo.Describe("dedupe", func() {
 		ginkgo.It("remembers a delivery across a restart", func() {
 			gomega.Expect(s.admit(s.open("duplicates"), "d1", "k", "1")).To(gomega.Equal(store.Queued))
@@ -394,7 +396,7 @@ func Conformance(fresh Fresh) {
 			_, err := st.Admit(s.ctx, "t", "d1", deep)
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())
 			gomega.Expect(s.started(st).Depth).To(gomega.Equal(2))
-			_, err = st.Recover(s.ctx)
+			_, err = st.Recover(s.ctx, "")
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())
 			gomega.Expect(s.started(st).Depth).To(gomega.Equal(2))
 		})
@@ -404,8 +406,8 @@ func Conformance(fresh Fresh) {
 			s.admit(st, "d1", "k", "1")
 			interrupted := s.started(st)
 			s.idle(st)
-			gomega.Expect(st.Recover(s.ctx)).To(gomega.Equal(1))
-			gomega.Expect(st.Recover(s.ctx)).To(gomega.Equal(0))
+			gomega.Expect(st.Recover(s.ctx, "")).To(gomega.Equal(1))
+			gomega.Expect(st.Recover(s.ctx, "")).To(gomega.Equal(0))
 
 			again := s.started(st)
 			gomega.Expect(again.ID).NotTo(gomega.Equal(interrupted.ID))
@@ -431,7 +433,7 @@ func Conformance(fresh Fresh) {
 			st := s.open("fenced")
 			s.admit(st, "d1", "k", "1")
 			interrupted := s.started(st)
-			gomega.Expect(st.Recover(s.ctx)).To(gomega.Equal(1))
+			gomega.Expect(st.Recover(s.ctx, "")).To(gomega.Equal(1))
 			again := s.started(st)
 
 			ending := store.Ending{Effects: []json.RawMessage{json.RawMessage(`"x"`)}}
@@ -446,7 +448,7 @@ func Conformance(fresh Fresh) {
 			s.admit(st, "d1", "k", "1")
 			s.started(st)
 			s.admit(st, "d2", "k", "2")
-			_, err := st.Recover(s.ctx)
+			_, err := st.Recover(s.ctx, "")
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())
 			gomega.Expect(s.started(st).Payload).To(gomega.MatchJSON("2"))
 		})

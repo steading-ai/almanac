@@ -51,7 +51,15 @@ func (r *Runtime) Deliver(ctx context.Context) ([]Delivery, error) {
 			rest, err := r.Deliver(ctx)
 			return append(report, rest...), err
 		}
-		applied := r.apply(ctx, entry)
+		applying, done := term.During(ctx)
+		applied := r.apply(applying, entry)
+		done()
+		if applied != nil && term.Over() {
+			// The term's end cut it short, to be out of the way before another process applies it.
+			// That is no failure of the effect.
+			rest, err := r.Deliver(ctx)
+			return append(report, rest...), err
+		}
 		if errors.Is(applied, store.ErrUnavailable) {
 			return report, applied
 		}

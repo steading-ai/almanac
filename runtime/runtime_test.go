@@ -2,7 +2,6 @@ package runtime_test
 
 import (
 	"context"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	. "github.com/onsi/ginkgo/v2"
@@ -17,15 +16,16 @@ import (
 )
 
 var _ = Describe("The runtime on the memory store", func() {
+	breaker := &almanactest.Breaker{}
 	almanactest.Conformance(func(context.Context) storetest.Open {
 		scopes := map[string]*memory.Store{}
 		return func(scope string) store.Store {
 			if scopes[scope] == nil {
 				scopes[scope] = memory.New()
 			}
-			return scopes[scope]
+			return breaker.Store(scopes[scope])
 		}
-	}, nil, nil)
+	}, breaker.Outage)
 })
 
 var _ = Describe("The runtime on PostgreSQL", Label("db"), func() {
@@ -37,10 +37,5 @@ var _ = Describe("The runtime on PostgreSQL", Label("db"), func() {
 		DeferCleanup(pool.Close)
 		Expect(postgres.Migrate(ctx, pool)).To(Succeed())
 		return func(scope string) store.Store { return postgres.New(pool, scope) }
-	}, func(handover time.Duration) almanactest.Process {
-		l := postgres.NewLease(pool, "almanac")
-		l.Handover = handover
-		DeferCleanup(l.Close)
-		return almanactest.Process{Lease: l, Crash: l.Close}
 	}, func() (restore func()) { return pgtest.Outage(pool) })
 })

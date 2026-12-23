@@ -18,6 +18,7 @@ import (
 	"github.com/ivy/almanac/hostile"
 	"github.com/ivy/almanac/runtime"
 	"github.com/ivy/almanac/store"
+	"github.com/ivy/almanac/store/lease"
 	"github.com/ivy/almanac/store/postgres"
 )
 
@@ -95,7 +96,18 @@ func (s Setting) OpenStore(ctx context.Context, mode effect.Mode) (st store.Stor
 type opened struct {
 	rt    *runtime.Runtime
 	pool  *pgxpool.Pool
-	lease *postgres.Lease
+	lease *lease.Lease
+}
+
+// settle settles the runtime once it is known whether another process is there to do it. After a
+// crash that takes a handover.
+func (o opened) settle(ctx context.Context) (settled, error) {
+	if o.lease != nil {
+		if err := o.lease.Await(ctx); err != nil {
+			return settled{}, err
+		}
+	}
+	return settle(ctx, o.rt)
 }
 
 func (o opened) close() {
@@ -128,7 +140,7 @@ func (v *verbs) open(ctx context.Context, logger *slog.Logger) (opened, error) {
 		runtime.WithLogger(logger),
 	}
 	var pool *pgxpool.Pool
-	var lease *postgres.Lease
+	var held *lease.Lease
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		// A pool connects when first used, so nothing reaches the database before Validate.
 		pool, err = pgxpool.New(ctx, url)
@@ -136,10 +148,11 @@ func (v *verbs) open(ctx context.Context, logger *slog.Logger) (opened, error) {
 			return opened{}, diag.Store(err)
 		}
 		scope := switches.Mode.Scope(v.a.Name)
-		lease = postgres.NewLease(pool, scope)
-		options = append(options, runtime.WithStore(postgres.New(pool, scope)), runtime.WithLease(lease))
+		st := postgres.New(pool, scope)
+		held = lease.New(st.Roster(), v.a.handoverOrDefault())
+		options = append(options, runtime.WithStore(st), runtime.WithLease(held))
 	}
-	o := opened{rt: runtime.New(workflows, set, options...), pool: pool, lease: lease}
+	o := opened{rt: runtime.New(workflows, set, options...), pool: pool, lease: held}
 	if err := o.rt.Validate(); err != nil {
 		o.close()
 		return opened{}, err
@@ -197,7 +210,7 @@ func (v *verbs) backfill(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	settled, err := settle(ctx, o.rt)
+	settled, err := o.settle(ctx)
 	if err != nil {
 		return err
 	}
@@ -244,7 +257,7 @@ func (v *verbs) simulate(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	settled, err := settle(ctx, o.rt)
+	settled, err := o.settle(ctx)
 	if err != nil {
 		return err
 	}

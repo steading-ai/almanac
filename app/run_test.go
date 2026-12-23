@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,9 @@ import (
 	"github.com/ivy/almanac/internal/pgtest"
 	"github.com/ivy/almanac/providers"
 	"github.com/ivy/almanac/runtime"
+	"github.com/ivy/almanac/store"
+	"github.com/ivy/almanac/store/postgres"
+	"github.com/ivy/almanac/store/storetest"
 )
 
 // syncBuffer is output written from more than one goroutine.
@@ -261,6 +265,45 @@ var _ = Describe("run", func() {
 			Eventually(func() int { return strings.Count(d.stderr.String(), `"msg":"run finished"`) }).WithTimeout(10 * time.Second).Should(Equal(2))
 			Expect(d.stop()).To(Equal(0))
 			Expect(gated.Calls()).To(Equal(2), "neither run was repeated")
+		})
+
+		Describe("after the process that ran it crashed", func() {
+			const handover = 2 * time.Second
+			// crashed leaves a run under way whose process will never be heard from again.
+			crashed := func() {
+				GinkgoHelper()
+				st, err := postgres.Connect(ctx, os.Getenv("DATABASE_URL"), "almanac-spec")
+				Expect(err).NotTo(HaveOccurred())
+				DeferCleanup(st.Close)
+				_, err = st.Admit(ctx, "github", "d1", store.Queue(store.Event{Workflow: holding.Name(), Key: "k", Payload: pull(1)}))
+				Expect(err).NotTo(HaveOccurred())
+				p := storetest.NewProcess(st, handover)
+				term, err := p.Hold(ctx)
+				Expect(err).NotTo(HaveOccurred())
+				claim, err := st.Claim(ctx, store.ClaimRequest{
+					Budgets: []store.Budget{{Workflow: holding.Name(), Limit: 9}}, Window: time.Hour, Now: time.Now(), Worker: term.Worker,
+				})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(claim.Run).NotTo(BeNil())
+				p.Cut()
+			}
+
+			It("run finishes what it left, once it is known to be gone", func() {
+				setenv("ALMANAC_MODE", "live")
+				crashed()
+				d := start(app.WithHandover(w.almanac(holding), handover))
+				Eventually(w.forge.Statuses).WithTimeout(5 * handover).Should(Equal([]almanactest.Status{{On: held, State: effect.Success}}))
+				Expect(d.stop()).To(Equal(0))
+				Expect(d.stderr.String()).To(MatchRegexp(`"msg":"running".*"requeued":1`))
+			})
+
+			It("simulate runs what it queues, and does not leave it to the dead", func() {
+				setenv("ALMANAC_MODE", "live")
+				crashed()
+				out := execute(app.WithHandover(w.almanac(holding), handover), "simulate", opened, fixture(pull(2)))
+				Expect(out.code).To(Equal(0))
+				Expect(out.stdout).To(ContainSubstring("simulate: queued\nran "))
+			})
 		})
 
 		It("refuses a port another process holds", func() {

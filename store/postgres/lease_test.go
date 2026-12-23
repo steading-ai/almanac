@@ -2,76 +2,128 @@ package postgres_test
 
 import (
 	"context"
+	"io"
+	"net"
+	"net/url"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/ivy/almanac/internal/pgtest"
+	"github.com/ivy/almanac/store/lease"
 	"github.com/ivy/almanac/store/postgres"
 )
 
+// What a lease does on any store is in storetest. These are the ways a PostgreSQL connection
+// fails.
 var _ = Describe("The lease", Label("db"), func() {
+	const handover = 2 * time.Second
 	var (
 		ctx  context.Context
 		pool *pgxpool.Pool
 	)
-	BeforeEach(func(sc SpecContext) {
-		ctx = context.WithoutCancel(sc)
-		pool = migrated(ctx)
-	})
-	// process is another process's lease on scope.
-	process := func(scope string, handover time.Duration) *postgres.Lease {
-		l := postgres.NewLease(pool, scope)
-		l.Handover = handover
+	BeforeEach(func(sc SpecContext) { ctx = context.WithoutCancel(sc) })
+	process := func(pool *pgxpool.Pool) *lease.Lease {
+		l := lease.New(postgres.New(pool, "a").Roster(), handover)
 		DeferCleanup(l.Close)
 		return l
 	}
-	// cut ends every connection but the pool's own, as a database restart does.
-	cut := func() {
-		GinkgoHelper()
-		_, err := pool.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_locks
-			WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`)
-		Expect(err).NotTo(HaveOccurred())
+	held := func(l *lease.Lease) func() int64 {
+		return func() int64 {
+			term, err := l.Hold(ctx)
+			if err != nil {
+				return 0
+			}
+			return term.ID
+		}
 	}
 
-	It("is one process's at a time, for each scope, until it is given up", func() {
-		first, second := process("a", 0), process("a", 0)
-		Expect(first.Hold(ctx)).To(BeEquivalentTo(1))
-		Expect(first.Hold(ctx)).To(BeEquivalentTo(1), "the same term while it is held")
-		Expect(second.Hold(ctx)).To(BeZero())
-		Expect(process("b", 0).Hold(ctx)).To(BeEquivalentTo(1), "another almanac has a lease of its own")
-
-		first.Close()
-		Expect(second.Hold(ctx)).To(BeEquivalentTo(1))
+	It("outlasts the connection it is shown on, and a restart of the database", func() {
+		pool = migrated(ctx)
+		first, second := process(pool), process(pool)
+		Expect(held(first)()).To(BeEquivalentTo(1))
+		Expect(held(second)()).To(BeZero())
+		pgtest.Outage(pool)()
+		Consistently(held(second)).WithTimeout(2 * handover).Should(BeZero())
+		Expect(held(first)()).To(BeEquivalentTo(1), "the same term, because nobody else had it")
 	})
 
-	It("is lost with its connection, and starts a new term when it is taken again", func() {
-		first, second := process("a", 0), process("a", 0)
-		Expect(first.Hold(ctx)).To(BeEquivalentTo(1))
-		cut()
-		Expect(first.Hold(ctx)).To(BeEquivalentTo(2), "it was free to take again")
-		cut()
-		Eventually(func() (int64, error) { return second.Hold(ctx) }).Should(BeEquivalentTo(1))
-		Expect(first.Hold(ctx)).To(BeZero(), "another process took it first")
-	})
+	It("is kept when connections go silent, and are never closed, and the store then answers new ones", func() {
+		direct := pgtest.Database()
+		var err error
+		pool, err = pgxpool.New(ctx, direct)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(pool.Close)
+		Expect(postgres.Migrate(ctx, pool)).To(Succeed())
+		p := newSilentProxy(direct)
+		through, err := pgxpool.New(ctx, p.url)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(through.Close)
 
-	It("is not acted on for a while by a process that saw another hold it", func() {
-		first, second := process("a", 0), process("a", 300*time.Millisecond)
-		Expect(first.Hold(ctx)).To(BeEquivalentTo(1))
-		Expect(second.Hold(ctx)).To(BeZero())
-		first.Close()
-		Expect(second.Hold(ctx)).To(BeZero(), "the other may still be finishing an effect")
-		Eventually(func() (int64, error) { return second.Hold(ctx) }).Should(BeEquivalentTo(1))
-	})
-
-	It("shows whether another process may still be working runs", func() {
-		first, second := process("a", 0), process("a", 0)
-		Expect(first.Alone(ctx)).To(BeTrue())
-		Expect(second.Hold(ctx)).To(BeEquivalentTo(1))
-		Expect(first.Alone(ctx)).To(BeFalse())
-		Expect(second.Alone(ctx)).To(BeFalse())
-		first.Close()
-		Expect(second.Alone(ctx)).To(BeTrue())
+		first, second := process(through), process(pool)
+		Expect(held(first)()).To(BeEquivalentTo(1))
+		Expect(held(second)()).To(BeZero())
+		p.silence()
+		Consistently(held(second)).WithTimeout(2 * handover).Should(BeZero())
+		Expect(held(first)()).To(BeEquivalentTo(1))
 	})
 })
+
+// silentProxy passes connections on to PostgreSQL. After silence, those it has carry nothing
+// more and stay open, as when a network path is lost, and new ones work.
+type silentProxy struct {
+	url   string
+	epoch atomic.Int32
+}
+
+func (p *silentProxy) silence() { p.epoch.Add(1) }
+
+func newSilentProxy(server string) *silentProxy {
+	GinkgoHelper()
+	to, err := url.Parse(server)
+	Expect(err).NotTo(HaveOccurred())
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	Expect(err).NotTo(HaveOccurred())
+	DeferCleanup(listener.Close)
+	p := &silentProxy{}
+	target := to.Host
+	to.Host = listener.Addr().String()
+	p.url = to.String()
+	go func() {
+		for {
+			client, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			upstream, err := net.Dial("tcp", target)
+			if err != nil {
+				_ = client.Close()
+				continue
+			}
+			opened := p.epoch.Load()
+			carry := func(to, from net.Conn) {
+				buffer := make([]byte, 32<<10)
+				for {
+					n, err := from.Read(buffer)
+					if p.epoch.Load() != opened {
+						_, _ = io.Copy(io.Discard, from)
+						return
+					}
+					if n > 0 {
+						_, _ = to.Write(buffer[:n])
+					}
+					if err != nil {
+						_ = to.Close()
+						return
+					}
+				}
+			}
+			go carry(upstream, client)
+			go carry(client, upstream)
+		}
+	}()
+	return p
+}

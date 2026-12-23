@@ -197,6 +197,9 @@ func (s *Store) Claim(ctx context.Context, request store.ClaimRequest) (store.Cl
 	var claim store.Claim
 	err := s.inTx(ctx, func(q *queries.Queries) error {
 		var err error
+		if err = holding(ctx, q, s.almanac, request.Worker); err != nil {
+			return err
+		}
 		claim, err = s.claim(ctx, q, request)
 		return err
 	})
@@ -205,6 +208,22 @@ func (s *Store) Claim(ctx context.Context, request store.ClaimRequest) (store.Cl
 	}
 	return claim, nil
 }
+
+// holding refuses a worker that does not hold the lease. No worker means the caller knows it is
+// the only process.
+func holding(ctx context.Context, q *queries.Queries, almanac, worker string) error {
+	if worker == "" {
+		return nil
+	}
+	_, err := q.Holding(ctx, queries.HoldingParams{Almanac: almanac, Worker: worker})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.ErrHeldElsewhere
+	}
+	return err
+}
+
+// named is a worker as a column holds it: null for none.
+func named(worker string) pgtype.Text { return pgtype.Text{String: worker, Valid: worker != ""} }
 
 func (s *Store) claim(ctx context.Context, q *queries.Queries, request store.ClaimRequest) (store.Claim, error) {
 	if err := q.LockClaims(ctx, s.almanac); err != nil {
@@ -272,6 +291,7 @@ func (s *Store) claim(ctx context.Context, q *queries.Queries, request store.Cla
 		Origin:    next.Origin,
 		Depth:     next.Depth,
 		StartedAt: request.Now,
+		Worker:    named(request.Worker),
 	})
 	if err != nil {
 		return store.Claim{}, err
@@ -481,15 +501,18 @@ func (s *Store) Fruitless(ctx context.Context, workflow, key string) (time.Time,
 }
 
 // Recover implements store.Store.
-func (s *Store) Recover(ctx context.Context, except ...string) (int, error) {
+func (s *Store) Recover(ctx context.Context, worker string, working ...string) (int, error) {
 	var interrupted int
 	err := s.inTx(ctx, func(q *queries.Queries) error {
+		if err := holding(ctx, q, s.almanac, worker); err != nil {
+			return err
+		}
 		// A claim commits a run before anybody can say it is being worked, so wait for one
 		// under way.
 		if err := q.LockClaims(ctx, s.almanac); err != nil {
 			return err
 		}
-		runs, err := q.Interrupt(ctx, queries.InterruptParams{Almanac: s.almanac, Working: append([]string{}, except...)})
+		runs, err := q.Interrupt(ctx, queries.InterruptParams{Almanac: s.almanac, Worker: named(worker), Working: append([]string{}, working...)})
 		if err != nil {
 			return err
 		}

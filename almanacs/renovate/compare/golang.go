@@ -255,7 +255,24 @@ func (readOnlyStore) DeliveryFailed(context.Context, string, string, time.Time) 
 	return refused()
 }
 
-func (readOnlyStore) Recover(context.Context, ...string) (int, error) { return 0, refused() }
+func (readOnlyStore) Recover(context.Context, string, ...string) (int, error) { return 0, refused() }
+
+func (readOnlyStore) Roster() store.Roster { return refusedRoster{} }
+
+// refusedRoster is a roster nobody can join or change.
+type refusedRoster struct{}
+
+func (refusedRoster) Join(context.Context, string) error { return refused() }
+
+func (refusedRoster) Beat(context.Context, string) (store.Roll, error) {
+	return store.Roll{}, refused()
+}
+
+func (refusedRoster) Remove(context.Context, string, int64) (bool, error) { return false, refused() }
+
+func (refusedRoster) Take(context.Context, string, string) (int64, error) { return 0, refused() }
+
+func (refusedRoster) Close() {}
 
 func (readOnlyStore) Record(context.Context, string, string, int, json.RawMessage) error {
 	return refused()

@@ -18,6 +18,7 @@ import (
 	"github.com/ivy/almanac/deliveries"
 	"github.com/ivy/almanac/diag"
 	"github.com/ivy/almanac/runtime"
+	"github.com/ivy/almanac/store/lease"
 	"github.com/ivy/almanac/store/postgres"
 )
 
@@ -95,11 +96,12 @@ func (a *Almanac) daemon(ctx context.Context, stderr io.Writer, dryRun bool) err
 	}
 	defer pool.Close()
 	scope := switches.Mode.Scope(a.Name)
-	lease := postgres.NewLease(pool, scope)
-	defer lease.Close()
+	st := postgres.New(pool, scope)
+	held := lease.New(st.Roster(), a.handoverOrDefault())
+	defer held.Close()
 	rt := runtime.New(workflows, set,
-		runtime.WithStore(postgres.New(pool, scope)),
-		runtime.WithLease(lease),
+		runtime.WithStore(st),
+		runtime.WithLease(held),
 		runtime.Switched(switches),
 		runtime.Tightened(cfg.Tighten(a.limits())),
 		runtime.WithLogger(logger),
@@ -145,6 +147,11 @@ func (a *Almanac) daemon(ctx context.Context, stderr io.Writer, dryRun bool) err
 	})
 	var requeued int
 	recovered := connected && DefaultBackoff.retry(ctx, logger, "recovering", func(ctx context.Context) error {
+		// After a crash this waits until the process that died is known to be gone, so what it left
+		// is requeued now and not when the log next wakes.
+		if err := held.Await(ctx); err != nil {
+			return err
+		}
 		requeued, err = rt.Recover(ctx)
 		return err
 	})
