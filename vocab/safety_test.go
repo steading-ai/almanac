@@ -8,9 +8,12 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/ivy/almanac/agent"
+	"github.com/ivy/almanac/cooled"
 	"github.com/ivy/almanac/diag"
+	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/hostile"
 	"github.com/ivy/almanac/patch"
+	"github.com/ivy/almanac/providers"
 	"github.com/ivy/almanac/vocab"
 	"github.com/ivy/almanac/wire"
 	"github.com/ivy/almanac/workflow"
@@ -35,6 +38,12 @@ type (
 func readPatch(context.Context, workflow.Lookup, Build) (patch.Patch, error) {
 	return patch.Patch{}, nil
 }
+
+func readTime(context.Context, workflow.Lookup, Build) (cooled.Published, error) {
+	return cooled.Published{}, nil
+}
+
+func scanNone(context.Context, *workflow.Scanner) ([]workflow.Found, error) { return nil, nil }
 
 // Each entry is a Rust compile-fail case, named as its file is, that the vocabulary refuses
 // when a binary starts. tools/hostilevet refuses the same Go when the package is built, and
@@ -72,6 +81,21 @@ var _ = Describe("The vocabulary, for the Rust compile-fail cases", func() {
 				vocab.Reader[Review](v, "reads", agent.NewQuarantined("reader", agent.Prompt{}))
 			},
 			"its prompt was never parsed"),
+		Entry("checked_cannot_be_deserialized: an observer that could push for itself",
+			func(v *vocab.Vocabulary) {
+				vocab.Observer(v, "demo.pushes", "a push", readNote, providers.Require[effect.Forge]())
+			},
+			"it needs effect.Forge"),
+		Entry("checked_cannot_be_deserialized: a publish time read through a tracker",
+			func(v *vocab.Vocabulary) {
+				vocab.PublishTime(v, "demo.asks", "a time", readTime, providers.Require[effect.Tracker]())
+			},
+			"it needs effect.Tracker"),
+		Entry("checked_cannot_be_deserialized: a scan that redelivers",
+			func(v *vocab.Vocabulary) {
+				vocab.Scan(v, "demo.sweeps", "a sweep", scanNone, providers.Require[effect.Sweep]())
+			},
+			"it needs effect.Sweep"),
 	)
 
 	It("accepts each agent profile with a parsed prompt, and fixes the prompt when it is declared", func() {

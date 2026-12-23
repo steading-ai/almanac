@@ -107,7 +107,7 @@ var _ = Describe("The API", func() {
 			before := sim.Pull(repo, number).HeadSHA
 			call(http.MethodPost, path("/statuses/%s", before), map[string]any{"state": "pending", "context": "almanac/trust"})
 			moved := strings.Repeat("a", 40)
-			response, body := call(http.MethodPatch, path("/git/refs/heads/%s", branch), map[string]any{"sha": moved})
+			response, body := call(http.MethodPatch, path("/git/refs/heads/%s", branch), map[string]any{"sha": moved, "force": true})
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			Expect(at(decoded(body), "ref")).To(Equal("refs/heads/" + branch))
 			Expect(at(decoded(body), "object", "sha")).To(Equal(moved))
@@ -135,7 +135,7 @@ var _ = Describe("The API", func() {
 			Expect(response.StatusCode).To(Equal(http.StatusCreated))
 			tree := at(decoded(body), "sha")
 
-			response, body = call(http.MethodPost, path("/git/commits"), map[string]any{"message": "fix: build", "tree": tree})
+			response, body = call(http.MethodPost, path("/git/commits"), map[string]any{"message": "fix: build", "tree": tree, "parents": []string{sim.Pull(repo, number).HeadSHA}})
 			Expect(response.StatusCode).To(Equal(http.StatusCreated))
 			commit := decoded(body)
 			Expect(at(commit, "message")).To(Equal("fix: build"))
@@ -149,6 +149,36 @@ var _ = Describe("The API", func() {
 
 			call(http.MethodPatch, path("/git/refs/heads/%s", branch), map[string]any{"sha": sha})
 			Expect(sim.Pull(repo, number).Commits).To(Equal([]string{"Update", "fix: build"}))
+		})
+
+		It("moves a branch only forwards, unless it is forced", func() {
+			base := sim.Pull(repo, number).HeadSHA
+			commitOn := func(parents ...string) string {
+				_, body := call(http.MethodPost, path("/git/commits"), map[string]any{"message": "m", "tree": "t", "parents": parents})
+				return at(decoded(body), "sha").(string)
+			}
+			move := func(sha string, force bool) (int, string) {
+				response, body := call(http.MethodPatch, path("/git/refs/heads/%s", branch), map[string]any{"sha": sha, "force": force})
+				message, _ := decoded(body).(map[string]any)["message"].(string)
+				return response.StatusCode, message
+			}
+			first, rival := commitOn(base), commitOn(base)
+			grandchild := commitOn(commitOn(first))
+
+			status, _ := move(first, false)
+			Expect(status).To(Equal(http.StatusOK))
+			for _, sha := range []string{rival, base, commitOn()} {
+				status, message := move(sha, false)
+				Expect(status).To(Equal(http.StatusUnprocessableEntity))
+				Expect(message).To(Equal("Update is not a fast forward"))
+			}
+			Expect(sim.Pull(repo, number).HeadSHA).To(Equal(first))
+
+			status, _ = move(grandchild, false)
+			Expect(status).To(Equal(http.StatusOK))
+			status, _ = move(rival, true)
+			Expect(status).To(Equal(http.StatusOK))
+			Expect(sim.Pull(repo, number).HeadSHA).To(Equal(rival))
 		})
 
 		It("reads a commit it does not know as missing", func() {

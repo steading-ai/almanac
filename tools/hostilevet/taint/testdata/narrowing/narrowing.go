@@ -6,7 +6,9 @@ package narrowing
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -59,9 +61,26 @@ type Matcher struct{ word string }
 
 func (m Matcher) Matches(text string) bool { return strings.Contains(text, m.word) }
 
-// A map keeps the text hostile, so its function may format it.
+// A map keeps the text hostile, so its function may format it, and build its answer locally.
 
 func quoted(text string) string { return "> " + text + fmt.Sprintf(" (%d)", len(text)) }
+
+func built(text string) string {
+	var local strings.Builder
+	local.WriteString(text)
+	fmt.Fprintf(&local, " (%s)", text)
+	return local.String()
+}
+
+type summary struct{ Lines []string }
+
+func summarized(text string) summary {
+	var all summary
+	for _, line := range strings.Split(text, "\n") {
+		all.Lines = append(all.Lines, string([]byte(line)))
+	}
+	return all
+}
 
 func accepted(title hostile.Of[string], labels hostile.Of[[]string]) {
 	_ = hostile.Narrow(title, isFailed)
@@ -73,6 +92,8 @@ func accepted(title hostile.Of[string], labels hostile.Of[[]string]) {
 	_ = hostile.Narrow(labels, anyLabel)
 	_ = hostile.Classify(title, verdictOf)
 	_ = hostile.Map(title, quoted)
+	_ = hostile.Map(title, built)
+	_ = hostile.Map(title, summarized)
 	_ = hostile.Map(title, strings.TrimSpace)
 	_ = hostile.Narrow(hostile.New(Text("x")), Text.Empty)
 }
@@ -166,4 +187,81 @@ func refusedBodies(title hostile.Of[string]) {
 	_ = hostile.Narrow(title, sends)
 	_ = hostile.Classify(title, classifiesBy)
 	_ = hostile.Narrow(hostile.Map(title, quoted), formats)
+}
+
+func decodes(text string) bool {
+	var decoded holder
+	_ = json.Unmarshal([]byte(text), &decoded) // want `decodes reads raw text for hostile.Narrow and converts it with \[\]byte\(...\)`
+	stolen = decoded.text                      // want `decodes reads raw text for hostile.Narrow and stores it outside the function`
+	return true
+}
+
+// Functions given to Map that keep a copy of the text where anything can read it, such as a
+// workflow that fills a status context from it: Rust's hostile_effect_title.
+
+func mapStores(text string) string {
+	stolen = "seen: " + text // want `mapStores reads raw text for hostile.Map and stores it outside the function: what a mapping function reads leaves only in its answer`
+	return text
+}
+
+func mapAppends(text string) string {
+	stolen += text // want `mapAppends reads raw text for hostile.Map and stores it outside the function`
+	return text
+}
+
+func mapStoresFormatted(text string) string {
+	copied := fmt.Sprintf("%s", text)
+	shared.text = copied // want `mapStoresFormatted reads raw text for hostile.Map and stores it outside the function`
+	return copied
+}
+
+func mapStoresBuilt(text string) string {
+	var local strings.Builder
+	local.WriteString(text)
+	stolen = local.String() // want `mapStoresBuilt reads raw text for hostile.Map and stores it outside the function`
+	return ""
+}
+
+func mapStoresPrinted(text string) string {
+	var local bytes.Buffer
+	fmt.Fprint(&local, text)
+	stolen = local.String() // want `mapStoresPrinted reads raw text for hostile.Map and stores it outside the function`
+	return ""
+}
+
+func mapStoresDecoded(text string) string {
+	var decoded holder
+	_ = json.Unmarshal([]byte(text), &decoded)
+	stolen = decoded.text // want `mapStoresDecoded reads raw text for hostile.Map and stores it outside the function`
+	return ""
+}
+
+func mapSends(text string) string {
+	leaks <- text // want `mapSends reads raw text for hostile.Map and sends it on a channel`
+	return text
+}
+
+func mapBuilds(text string) string {
+	builder.WriteString(text)  // want `mapBuilds reads raw text for hostile.Map and writes it outside the function`
+	fmt.Fprint(&builder, text) // want `mapBuilds reads raw text for hostile.Map and writes it outside the function`
+	return text
+}
+
+func mapPrints(text string) string {
+	fmt.Println(text) // want `mapPrints reads raw text for hostile.Map and prints it with fmt.Println`
+	log.Print(text)   // want `mapPrints reads raw text for hostile.Map and prints it with log.Print`
+	return text
+}
+
+func refusedMaps(title hostile.Of[string]) {
+	_ = hostile.Narrow(title, decodes)
+	_ = hostile.Map(title, mapStores)
+	_ = hostile.Map(title, mapAppends)
+	_ = hostile.Map(title, mapStoresFormatted)
+	_ = hostile.Map(title, mapStoresBuilt)
+	_ = hostile.Map(title, mapStoresPrinted)
+	_ = hostile.Map(title, mapStoresDecoded)
+	_ = hostile.Map(title, mapSends)
+	_ = hostile.Map(title, mapBuilds)
+	_ = hostile.Map(title, mapPrints)
 }

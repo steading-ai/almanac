@@ -28,6 +28,8 @@ var _ = Describe("hostilevet", func() {
 		Entry("values of a closed type outside its declared set", "example.com/cases/closed"),
 		Entry("unclean values in a title", "example.com/cases/title"),
 		Entry("events, readings, answers, inputs and prompt variables that could carry free text", "example.com/cases/shapes"),
+		Entry("prompts something could choose while the binary runs", "example.com/cases/prompts"),
+		Entry("writing to the outside past the runtime", "example.com/cases/writes"),
 	)
 
 	It("accepts the holes docs/safety-rules.md lists, so that closing one shows here", func() {

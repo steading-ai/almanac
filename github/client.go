@@ -192,7 +192,7 @@ func (c *Client) appBearer(ctx context.Context, app App, path string) (string, e
 	}
 	const action = "getting an installation token"
 	address := fmt.Sprintf("%s/app/installations/%d/access_tokens", c.baseURL, app.Installation)
-	response, err := c.send(ctx, http.MethodPost, address, signed, nil, action)
+	response, err := c.send(ctx, http.MethodPost, address, signed, nil, action, repeatable)
 	if err != nil {
 		return "", err
 	}
@@ -211,9 +211,30 @@ func (c *Client) appBearer(ctx context.Context, app App, path string) (string, e
 	return minted.Token, nil
 }
 
+// repeats says whether a request may be sent again when GitHub may have acted on it already.
+type repeats int
+
+const (
+	// repeatable is a request that changes nothing more the second time.
+	repeatable repeats = iota
+	// once is a request that makes something new each time.
+	once
+)
+
+// errUnanswered is the cause of the error for a request sent once whose answer never came: it
+// failed, or GitHub answered with a server error, which does not say whether GitHub acted.
+var errUnanswered = errors.New("GitHub may have acted on the request")
+
+func unanswered(action, reason string) error {
+	err := diag.Unreachable(action, reason)
+	err.Cause = errUnanswered
+	return err
+}
+
 // send makes a request with retries. A rate limit is waited out as asked, unless it asks too
-// long, and a server error or a failed send backs off. Any other refusal is reported at once.
-func (c *Client) send(ctx context.Context, method, address, token string, body []byte, action string) (*http.Response, error) {
+// long: GitHub did not act on the request. A server error or a failed send backs off, or, for a
+// request sent once, is errUnanswered. Any other refusal is reported at once.
+func (c *Client) send(ctx context.Context, method, address, token string, body []byte, action string, again repeats) (*http.Response, error) {
 	backoff := c.retry.Backoff
 	lastFailure := "no attempt was made"
 	for attempt := 1; attempt <= c.retry.Attempts; attempt++ {
@@ -232,7 +253,8 @@ func (c *Client) send(ctx context.Context, method, address, token string, body [
 		if body != nil {
 			request.Header.Set("Content-Type", "application/json")
 		}
-		wait := backoff
+		// acted is whether GitHub may have acted on the request.
+		wait, acted := backoff, true
 		response, err := c.http.Do(request)
 		if err != nil {
 			lastFailure = err.Error()
@@ -244,7 +266,7 @@ func (c *Client) send(ctx context.Context, method, address, token string, body [
 				return nil, diag.RateLimited(action, limit)
 			case limited:
 				discard(response)
-				wait = limit
+				wait, acted = limit, false
 			case response.StatusCode >= 500:
 				discard(response)
 				lastFailure = "GitHub answered " + response.Status
@@ -254,6 +276,9 @@ func (c *Client) send(ctx context.Context, method, address, token string, body [
 				discard(response)
 				return nil, refused(action, response.StatusCode)
 			}
+		}
+		if acted && again == once {
+			return nil, unanswered(action, lastFailure)
 		}
 		backoff *= 2
 		if attempt < c.retry.Attempts {
@@ -302,7 +327,7 @@ func rateLimitWait(response *http.Response) (time.Duration, bool) {
 
 // request sends method to path, with body as JSON if it is not nil. A read-only client
 // refuses anything but a GET before it is sent.
-func (c *Client) request(ctx context.Context, method, path string, body any) (*http.Response, error) {
+func (c *Client) request(ctx context.Context, method, path string, body any, again repeats) (*http.Response, error) {
 	action := method + " " + path
 	if c.readOnly && method != http.MethodGet {
 		return nil, diag.ReadOnly(action)
@@ -318,7 +343,7 @@ func (c *Client) request(ctx context.Context, method, path string, body any) (*h
 	if err != nil {
 		return nil, err
 	}
-	return c.send(ctx, method, c.baseURL+path, token, encoded, action)
+	return c.send(ctx, method, c.baseURL+path, token, encoded, action, again)
 }
 
 // decodeBody reads a response's JSON into into, and closes it.
@@ -342,16 +367,20 @@ func readBody(response *http.Response, action string) ([]byte, error) {
 
 // getJSON reads path into into.
 func (c *Client) getJSON(ctx context.Context, path string, into any) error {
-	response, err := c.request(ctx, http.MethodGet, path, nil)
+	response, err := c.request(ctx, http.MethodGet, path, nil, repeatable)
 	if err != nil {
 		return err
 	}
 	return decodeBody(response, path, into)
 }
 
-// write sends a write and reads its answer into into, unless into is nil.
+// write sends a write and reads its answer into into, unless into is nil. It may send the write
+// more than once, so it is only for a write that a repeat adds nothing to: a PATCH, a status,
+// which replaces the last of its context, an assignee, who is assigned once, a redelivery, whose
+// receiver knows its ID, and a blob, tree or commit, which nothing shows until a ref moves to it.
+// Use create for anything else.
 func (c *Client) write(ctx context.Context, method, path string, body, into any) error {
-	response, err := c.request(ctx, method, path, body)
+	response, err := c.request(ctx, method, path, body, repeatable)
 	if err != nil {
 		return err
 	}
@@ -360,6 +389,34 @@ func (c *Client) write(ctx context.Context, method, path string, body, into any)
 		return nil
 	}
 	return decodeBody(response, path, into)
+}
+
+// create sends a POST that makes something new each time, such as an issue or a comment. If its
+// answer is lost, it does not send it again: it asks made, which looks for what the POST may have
+// made, backing off between looks because GitHub can list a new item late. If made never finds
+// it, the error is for the outbox, whose next attempt looks again before it sends.
+func (c *Client) create(ctx context.Context, path string, body any, made func(context.Context) (bool, error)) error {
+	response, lost := c.request(ctx, http.MethodPost, path, body, once)
+	if lost == nil {
+		discard(response)
+		return nil
+	}
+	if !errors.Is(lost, errUnanswered) {
+		return lost
+	}
+	backoff := c.retry.Backoff
+	for range c.retry.Attempts - 1 {
+		if sleep(ctx, backoff) != nil {
+			return lost
+		}
+		backoff *= 2
+		if found, err := made(ctx); found {
+			return nil
+		} else if err != nil {
+			return lost
+		}
+	}
+	return lost
 }
 
 // Get reads path, such as /repos/owner/repo, as hostile JSON.
@@ -403,7 +460,7 @@ func (c *Client) all(ctx context.Context, path string) ([]json.RawMessage, error
 	address := c.baseURL + path + joiner + "per_page=" + strconv.Itoa(perPage)
 	var items []json.RawMessage
 	for {
-		response, err := c.send(ctx, http.MethodGet, address, token, nil, path)
+		response, err := c.send(ctx, http.MethodGet, address, token, nil, path, repeatable)
 		if err != nil {
 			return nil, err
 		}
@@ -563,7 +620,7 @@ func (c *Client) CombinedStatus(ctx context.Context, repo hostile.Slug, sha host
 // JobLogs is the log of an Actions job, as text.
 func (c *Client) JobLogs(ctx context.Context, repo hostile.Slug, job uint64) (hostile.Of[string], error) {
 	path := fmt.Sprintf("/repos/%s/actions/jobs/%d/logs", repo, job)
-	response, err := c.request(ctx, http.MethodGet, path, nil)
+	response, err := c.request(ctx, http.MethodGet, path, nil, repeatable)
 	if err != nil {
 		return hostile.Of[string]{}, err
 	}
@@ -655,7 +712,7 @@ func (c *Client) PullAddedLines(ctx context.Context, repo hostile.Slug, number u
 // hostile; they go only into a sandbox.
 func (c *Client) Tarball(ctx context.Context, repo hostile.Slug, sha hostile.Sha) ([]byte, error) {
 	path := fmt.Sprintf("/repos/%s/tarball/%s", repo, sha)
-	response, err := c.request(ctx, http.MethodGet, path, nil)
+	response, err := c.request(ctx, http.MethodGet, path, nil, repeatable)
 	if err != nil {
 		return nil, err
 	}

@@ -90,6 +90,7 @@ func (f *Forge) MoveBranch(repo string, number int, sha, message string) {
 	defer f.mu.Unlock()
 	f.world.commits[sha] = message
 	p := f.world.mustPull(repo, number)
+	f.world.parents[sha] = []string{p.HeadSHA}
 	p.moveHead(sha, message)
 	f.world.refs[branchRef{repo, p.HeadRef}] = sha
 }

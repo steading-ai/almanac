@@ -4,13 +4,15 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/ast/inspector"
 )
 
 // checkNarrowing checks each call to hostile.Map, Narrow or Classify: the function it is
-// given, and, for Narrow and Classify, what that function does with the text.
+// given, and what that function does with the text.
 func checkNarrowing(pass *analysis.Pass, root inspector.Cursor) {
 	declarations := map[*types.Func]*ast.FuncDecl{}
 	for cursor := range root.Preorder((*ast.FuncDecl)(nil)) {
@@ -20,7 +22,11 @@ func checkNarrowing(pass *analysis.Pass, root inspector.Cursor) {
 		}
 	}
 
-	checked := map[*types.Func]bool{}
+	type use struct {
+		function *types.Func
+		maps     bool
+	}
+	checked := map[use]bool{}
 	for cursor := range root.Preorder((*ast.CallExpr)(nil)) {
 		call := cursor.Node().(*ast.CallExpr)
 		function := calleeIn(pass, call, hostilePath)
@@ -28,13 +34,11 @@ func checkNarrowing(pass *analysis.Pass, root inspector.Cursor) {
 			continue
 		}
 		switch function.Name() {
-		case "Map":
-			declaredFunction(pass, call.Args[1], function.Name())
-		case "Narrow", "Classify":
-			narrower := declaredFunction(pass, call.Args[1], function.Name())
-			if declaration := declarations[narrower]; declaration != nil && !checked[narrower] {
-				checked[narrower] = true
-				checkNarrower(pass, declaration, function.Name())
+		case "Map", "Narrow", "Classify":
+			reader := use{declaredFunction(pass, call.Args[1], function.Name()), function.Name() == "Map"}
+			if declaration := declarations[reader.function]; declaration != nil && !checked[reader] {
+				checked[reader] = true
+				checkReader(pass, declaration, function.Name())
 			}
 		}
 	}
@@ -63,13 +67,14 @@ func declaredFunction(pass *analysis.Pass, arg ast.Expr, takes string) *types.Fu
 	return nil
 }
 
-// checkNarrower refuses a narrowing function formatting the raw text it reads, or storing it
-// outside itself. Its parameters, and the locals it fills from them, hold raw text.
-func checkNarrower(pass *analysis.Pass, declaration *ast.FuncDecl, by string) {
+// checkReader refuses a function storing the raw text it reads outside itself, and, unless it is
+// given to Map, whose answer stays hostile, formatting that text. The function's parameters,
+// and the locals it fills from them, hold raw text.
+func checkReader(pass *analysis.Pass, declaration *ast.FuncDecl, by string) {
 	if declaration.Body == nil {
 		return
 	}
-	n := &narrower{pass: pass, name: declaration.Name.Name, by: by, raw: map[types.Object]bool{}}
+	n := &reader{pass: pass, name: declaration.Name.Name, by: by, raw: map[types.Object]bool{}}
 	for _, list := range []*ast.FieldList{declaration.Recv, declaration.Type.Params} {
 		if list == nil {
 			continue
@@ -84,15 +89,18 @@ func checkNarrower(pass *analysis.Pass, declaration *ast.FuncDecl, by string) {
 	ast.Inspect(declaration.Body, n.check)
 }
 
-type narrower struct {
+type reader struct {
 	pass *analysis.Pass
 	name string
 	by   string
 	raw  map[types.Object]bool
 }
 
+// maps reports whether the function was given to Map, so its answer may carry the text.
+func (n *reader) maps() bool { return n.by == "Map" }
+
 // spread marks the locals that are filled from raw text, until nothing more changes.
-func (n *narrower) spread(body *ast.BlockStmt) {
+func (n *reader) spread(body *ast.BlockStmt) {
 	for changed := true; changed; {
 		changed = false
 		mark := func(target ast.Expr) {
@@ -128,10 +136,34 @@ func (n *narrower) spread(body *ast.BlockStmt) {
 						mark(node.Value)
 					}
 				}
+			case *ast.CallExpr:
+				if n.givenRaw(node) {
+					for _, filled := range n.filled(node) {
+						mark(filled)
+					}
+				}
 			}
 			return true
 		})
 	}
+}
+
+// givenRaw reports whether an argument of call is raw text.
+func (n *reader) givenRaw(call *ast.CallExpr) bool { return slices.ContainsFunc(call.Args, n.isRaw) }
+
+// filled is what a call given raw text may write that text to: what it is given the address of,
+// as json.Unmarshal and fmt.Fprint are, and a builder or buffer whose method it is.
+func (n *reader) filled(call *ast.CallExpr) []ast.Expr {
+	var targets []ast.Expr
+	for _, arg := range call.Args {
+		if address, ok := ast.Unparen(arg).(*ast.UnaryExpr); ok && address.Op == token.AND {
+			targets = append(targets, address.X)
+		}
+	}
+	if selector, ok := call.Fun.(*ast.SelectorExpr); ok && isBuffer(n.pass.TypesInfo.TypeOf(selector.X)) {
+		targets = append(targets, selector.X)
+	}
+	return targets
 }
 
 // source returns the expression the i-th of count targets is assigned from: its own value, or
@@ -148,7 +180,7 @@ func source(values []ast.Expr, count, i int) ast.Expr {
 
 // isRaw reports whether expr is text taken from the raw text: text, built only through text
 // from a raw variable. A length, an index or a comparison is not text, so it ends the chain.
-func (n *narrower) isRaw(expr ast.Expr) bool {
+func (n *reader) isRaw(expr ast.Expr) bool {
 	if expr == nil || !holdsText(n.pass.TypesInfo.TypeOf(expr)) {
 		return false
 	}
@@ -194,12 +226,12 @@ func (n *narrower) isRaw(expr ast.Expr) bool {
 }
 
 // check reports each route by which raw text leaves as text.
-func (n *narrower) check(node ast.Node) bool {
+func (n *reader) check(node ast.Node) bool {
 	switch node := node.(type) {
 	case *ast.CallExpr:
 		n.checkCall(node)
 	case *ast.BinaryExpr:
-		if node.Op == token.ADD && isText(n.pass.TypesInfo.TypeOf(node)) && (n.isRaw(node.X) || n.isRaw(node.Y)) {
+		if !n.maps() && node.Op == token.ADD && isText(n.pass.TypesInfo.TypeOf(node)) && (n.isRaw(node.X) || n.isRaw(node.Y)) {
 			n.report(node, "concatenates it with +")
 		}
 	case *ast.AssignStmt:
@@ -212,12 +244,12 @@ func (n *narrower) check(node ast.Node) bool {
 	return true
 }
 
-func (n *narrower) checkCall(call *ast.CallExpr) {
-	anyRaw := false
-	for _, arg := range call.Args {
-		anyRaw = anyRaw || n.isRaw(arg)
+func (n *reader) checkCall(call *ast.CallExpr) {
+	if !n.givenRaw(call) {
+		return
 	}
-	if !anyRaw {
+	if n.maps() {
+		n.checkMapCall(call)
 		return
 	}
 	if conversion := n.pass.TypesInfo.Types[call.Fun]; conversion.IsType() {
@@ -235,12 +267,26 @@ func (n *narrower) checkCall(call *ast.CallExpr) {
 	}
 }
 
-func (n *narrower) checkAssign(assign *ast.AssignStmt) {
+// checkMapCall refuses a mapping function printing raw text, or writing it to anything but a
+// local it fills.
+func (n *reader) checkMapCall(call *ast.CallExpr) {
+	formatter := formatterOf(n.pass, call)
+	if strings.HasPrefix(formatter, "fmt.Print") || strings.HasPrefix(formatter, "log.") {
+		n.report(call, "prints it with "+formatter)
+		return
+	}
+	filled := n.filled(call)
+	if slices.ContainsFunc(filled, n.outside) || strings.HasPrefix(formatter, "fmt.Fprint") && len(filled) == 0 {
+		n.report(call, "writes it outside the function")
+	}
+}
+
+func (n *reader) checkAssign(assign *ast.AssignStmt) {
 	for i, target := range assign.Lhs {
 		if !n.isRaw(source(assign.Rhs, len(assign.Lhs), i)) {
 			continue
 		}
-		if assign.Tok == token.ADD_ASSIGN {
+		if !n.maps() && assign.Tok == token.ADD_ASSIGN {
 			n.report(assign, "concatenates it with +=")
 		} else if n.outside(target) {
 			n.report(assign, "stores it outside the function")
@@ -251,7 +297,7 @@ func (n *narrower) checkAssign(assign *ast.AssignStmt) {
 // outside reports whether an assignment to target reaches past the function: a package-level
 // variable, or anything reached through one or through a pointer. A local map or slice may
 // alias one outside too; that is a gap, and review stands behind it.
-func (n *narrower) outside(target ast.Expr) bool {
+func (n *reader) outside(target ast.Expr) bool {
 	switch target := ast.Unparen(target).(type) {
 	case *ast.Ident:
 		object, ok := n.pass.TypesInfo.ObjectOf(target).(*types.Var)
@@ -269,8 +315,12 @@ func (n *narrower) outside(target ast.Expr) bool {
 	return false
 }
 
-func (n *narrower) report(node ast.Node, route string) {
-	n.pass.Reportf(node.Pos(), "%s reads raw text for hostile.%s and %s: a narrowing function answers a question and does not carry the text", n.name, n.by, route)
+func (n *reader) report(node ast.Node, route string) {
+	why := "a narrowing function answers a question and does not carry the text"
+	if n.maps() {
+		why = "what a mapping function reads leaves only in its answer, which stays hostile"
+	}
+	n.pass.Reportf(node.Pos(), "%s reads raw text for hostile.%s and %s: %s", n.name, n.by, route, why)
 }
 
 // isBuffer reports whether t is a strings.Builder or a bytes.Buffer, or a pointer to one.
