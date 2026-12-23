@@ -91,6 +91,10 @@ func Read(ctx context.Context, from Sources, owner, author string) (Fleet, error
 	if err != nil {
 		return Fleet{}, err
 	}
+	holding, err := from.GitHub.Holding(ctx, owner, author)
+	if err != nil {
+		return Fleet{}, err
+	}
 	out := Fleet{
 		RepositoriesScanned: len(listed),
 		Totals:              map[State]int{},
@@ -101,6 +105,9 @@ func Read(ctx context.Context, from Sources, owner, author string) (Fleet, error
 		repo, branch, err := repository(listing, owner)
 		if err != nil {
 			return Fleet{}, err
+		}
+		if !holding.Has(repo) {
+			continue
 		}
 		pulls, err := from.GitHub.PullsBy(ctx, repo, author)
 		if err != nil {

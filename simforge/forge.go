@@ -150,3 +150,10 @@ func (f *Forge) Writes() []Write {
 	defer f.mu.Unlock()
 	return slices.Clone(f.world.writes)
 }
+
+// Reads is the path of every GET answered without a scripted failure, oldest first.
+func (f *Forge) Reads() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.world.reads)
+}

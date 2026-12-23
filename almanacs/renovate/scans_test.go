@@ -84,6 +84,14 @@ var _ = Describe("The scan for failing pull requests", func() {
 		Expect(scan(w, "renovate.failing_pulls")).To(BeEmpty())
 	})
 
+	It("asks only the repositories that hold a Renovate pull request", func() {
+		w.pull("")
+		w.sim.AddRepo(simforge.PublicRepo("owner/quiet"))
+		scan(w, "renovate.failing_pulls")
+		Expect(w.sim.Reads()).To(ContainElement("/repos/owner/repo/pulls"))
+		Expect(w.sim.Reads()).NotTo(ContainElement("/repos/owner/quiet/pulls"))
+	})
+
 	It("refuses a backfill of a repository it cannot see, because scanning nothing reads as all clear", func() {
 		entry, _ := renovate.Vocabulary.Lookup("renovate.failing_pulls")
 		_, err := entry.Scan(context.Background(), scannerOf(w).Only(repoOf("owner/elsewhere")))

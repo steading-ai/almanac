@@ -29,6 +29,10 @@ func openPulls(ctx context.Context, client *github.Client, owner, author string)
 	if err != nil {
 		return nil, err
 	}
+	holding, err := client.Holding(ctx, owner, author)
+	if err != nil {
+		return nil, err
+	}
 	var out []openPull
 	for _, listing := range listed {
 		var named struct {
@@ -37,6 +41,9 @@ func openPulls(ctx context.Context, client *github.Client, owner, author string)
 		if err := hostile.DecodeClean(listing, &named); err != nil {
 			return nil, diag.Unreachable("listing the repositories "+owner+" owns",
 				"GitHub lists one whose name is not a slug, so its pull requests cannot be compared")
+		}
+		if !holding.Has(named.FullName) {
+			continue
 		}
 		pulls, err := client.PullsBy(ctx, named.FullName, author)
 		if err != nil {

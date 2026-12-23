@@ -97,6 +97,7 @@ var _ = Describe("The fleet report", func() {
 		Expect(report.Render(found)).To(Equal(snapshot(rustText)))
 		Expect(json.Marshal(found)).To(MatchJSON(snapshot(rustJSON)))
 		Expect(sim.Writes()).To(BeEmpty(), "a report writes nothing")
+		Expect(sim.Reads()).NotTo(ContainElement("/repos/owner/quiet/pulls"), "it holds no pull request to ask for")
 	})
 
 	It("has the shape of the Rust report's JSON, byte for byte", func() {

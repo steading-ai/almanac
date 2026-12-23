@@ -55,7 +55,16 @@ func (s scanning) eachPull(ctx context.Context, scanner *workflow.Scanner, visit
 	if err != nil {
 		return err
 	}
+	var holding github.Holding
+	if len(repos) > 1 {
+		if holding, err = s.client.Holding(ctx, s.target.Owner, s.target.Author); err != nil {
+			return err
+		}
+	}
 	for _, repo := range repos {
+		if !holding.Has(repo) {
+			continue
+		}
 		pulls, err := s.client.PullsBy(ctx, repo, s.target.Author)
 		if err != nil {
 			return err

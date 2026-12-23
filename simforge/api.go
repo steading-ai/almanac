@@ -25,6 +25,7 @@ func (f *Forge) handler() http.Handler {
 		"GET /users/{owner}/repos":                               f.userRepos,
 		"GET /user/repos":                                        f.ownRepos,
 		"GET /installation/repositories":                         f.installationRepos,
+		"GET /search/issues":                                     f.search,
 		"POST /app/installations/{id}/access_tokens":             installationToken,
 		"GET /repos/{owner}/{repo}":                              f.repository,
 		"GET /repos/{owner}/{repo}/pulls":                        f.pulls,
@@ -85,6 +86,11 @@ func (f *Forge) gatekeeper(next http.Handler) http.Handler {
 			}
 			f.mu.Lock()
 			f.world.writes = append(f.world.writes, Write{Method: r.Method, Path: path, Body: sent})
+			f.mu.Unlock()
+		}
+		if r.Method == http.MethodGet {
+			f.mu.Lock()
+			f.world.reads = append(f.world.reads, path)
 			f.mu.Unlock()
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
@@ -246,6 +252,42 @@ func (f *Forge) installationRepos(w http.ResponseWriter, r *http.Request) {
 	f.link(w, r, "page", all)
 	shown, _, _, _ := page(r.URL.Query(), "page", all)
 	reply(w, http.StatusOK, object{"total_count": len(all), "repositories": shown})
+}
+
+// search answers the search for one author's open pull requests across an owner's
+// repositories, and refuses any other, as GitHub refuses a query it cannot read.
+func (f *Forge) search(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var owner, author string
+	for _, term := range strings.Fields(r.URL.Query().Get("q")) {
+		name, value, _ := strings.Cut(term, ":")
+		switch {
+		case name == "user":
+			owner = value
+		case name == "author":
+			author = value
+			if app, isApp := strings.CutPrefix(value, "app/"); isApp {
+				author = app + "[bot]"
+			}
+		case term != "is:pr" && term != "is:open" && term != "archived:false":
+			reply(w, http.StatusUnprocessableEntity, object{"message": "Validation Failed"})
+			return
+		}
+	}
+	var items []any
+	for _, repo := range f.world.sortedRepos() {
+		if repo.Owner() != owner || repo.Archived {
+			continue
+		}
+		for _, p := range f.world.pulls[repo.FullName] {
+			if p.State == "open" && p.Author == author {
+				items = append(items, object{"number": p.Number, "repository_url": f.world.url("/repos/" + repo.FullName)})
+			}
+		}
+	}
+	shown, _, _, _ := page(r.URL.Query(), "page", items)
+	reply(w, http.StatusOK, object{"total_count": len(items), "incomplete_results": false, "items": shown})
 }
 
 func installationToken(w http.ResponseWriter, _ *http.Request) {

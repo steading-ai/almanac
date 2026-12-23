@@ -204,6 +204,7 @@ type world struct {
 	commits    map[string]string
 	tarballs   map[string][]byte
 	writes     []Write
+	reads      []string
 	failures   []queuedFailure
 	deliveries []delivery
 	held       []delivery
