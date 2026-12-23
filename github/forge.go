@@ -147,17 +147,25 @@ func (f *Forge) verify(ctx context.Context, key string, commit effect.Commit) (b
 	return false, refuse("the branch moved after the patch was checked")
 }
 
-// committedAlready reports whether head is a commit this push made. A commit that cannot be
-// read is not one this push can claim, so it counts as someone else's.
+// committedAlready reports whether head is a commit this push made: by Almanac's author, on the
+// commit the patch was checked at, and ending in this key's trailer. A commit that cannot be read
+// is not one this push can claim, so it counts as someone else's. Whoever can push to the branch
+// can forge all of that, and gains nothing: any commit of theirs already keeps this push out.
 func (f *Forge) committedAlready(ctx context.Context, commit effect.Commit, key, head string) bool {
 	var made struct {
-		Message string `json:"message"`
+		Message string       `json:"message"`
+		Author  CommitAuthor `json:"author"`
+		Parents []struct {
+			Sha string `json:"sha"`
+		} `json:"parents"`
 	}
 	path := fmt.Sprintf("/repos/%s/git/commits/%s", commit.Repo, head)
 	if f.client.getJSON(ctx, path, &made) != nil {
 		return false
 	}
-	return strings.Contains(made.Message, trailer(key))
+	return made.Author == f.author &&
+		len(made.Parents) == 1 && made.Parents[0].Sha == commit.Base.String() &&
+		strings.HasSuffix(strings.TrimRight(made.Message, "\n"), "\n"+trailer(key))
 }
 
 // errLink is a change a checked patch cannot hold, because the policy refuses every link.

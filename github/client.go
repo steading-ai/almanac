@@ -104,6 +104,10 @@ type Client struct {
 	// one.
 	mu           sync.Mutex
 	installation *installationToken
+
+	// identifying is held while the account the client writes as is read or asked for.
+	identifying sync.Mutex
+	identity    string
 }
 
 type installationToken struct {

@@ -23,8 +23,6 @@ func (f *Forge) handler() http.Handler {
 	mux := http.NewServeMux()
 	routes := map[string]http.HandlerFunc{
 		"GET /users/{owner}/repos":                               f.userRepos,
-		"GET /user":                                              f.user,
-		"GET /app":                                               f.app,
 		"GET /user/repos":                                        f.ownRepos,
 		"GET /installation/repositories":                         f.installationRepos,
 		"GET /search/issues":                                     f.search,
@@ -60,6 +58,8 @@ func (f *Forge) handler() http.Handler {
 	for pattern, handle := range routes {
 		mux.HandleFunc(pattern, handle)
 	}
+	mux.HandleFunc("GET /user", f.user)
+	mux.HandleFunc("GET /app", f.app)
 	return f.gatekeeper(mux)
 }
 
