@@ -1,6 +1,6 @@
 // Package writes holds the ways a part of a workflow could write to the outside for itself,
 // past the runtime, which delivers only what a run decided: for a push, only a patch
-// effect.Plan accepted.
+// effect.Plan accepted. Without it, checked_cannot_be_deserialized would protect nothing.
 package writes
 
 import (

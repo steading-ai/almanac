@@ -37,11 +37,12 @@ type Coded[E, F any] struct {
 	Scan func(ctx context.Context, scanner *Scanner) ([]Found, error)
 }
 
-// Code makes a Registered workflow from w.
+// Code makes a Registered workflow from w, which nothing done to w's slices changes later.
 func Code[E any, P interface {
 	*E
 	wire.Event
 }, F any](w Coded[E, F]) Registered {
+	w.May, w.Agents, w.Requires = slices.Clone(w.May), slices.Clone(w.Agents), slices.Clone(w.Requires)
 	return coded[E, P, F]{w}
 }
 
@@ -102,10 +103,7 @@ func (c coded[E, P, F]) Scan(ctx context.Context, scanner *Scanner) ([]Found, er
 	if err != nil {
 		return nil, err
 	}
-	for i := range found {
-		found[i].Kind = c.Kind()
-	}
-	return found, nil
+	return OfKind(c, found)
 }
 
 func (c coded[E, P, F]) Manifest() Manifest {

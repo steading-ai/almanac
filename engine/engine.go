@@ -5,7 +5,7 @@
 // names once, before any event arrives. A run walks the resolved steps in order and reaches
 // only those parts: a name in the model is never looked up while a run is under way, so an
 // observer, agent or effect the model does not declare cannot be reached. An observer or
-// publish-time source reaches only the providers its registration says it needs.
+// publish-time source, and a scan, reach only the providers their registration says they need.
 //
 // Every read a walk makes goes through the run's workflow.Cx, which records it by name and
 // occurrence: the model's digest under "model", an observation under its fact's name, and an
@@ -124,20 +124,18 @@ func (e *Workflow) Identify(payload json.RawMessage) (workflow.Identity, error) 
 	return identity, nil
 }
 
-// Scan implements workflow.Registered with the model's scan, which finds events of the
-// workflow's kind. A model with no scan finds nothing.
+// Scan implements workflow.Registered with the model's scan, which reaches only the providers it
+// is registered as needing, and is refused if it finds an event the workflow does not handle. A
+// model with no scan finds nothing.
 func (e *Workflow) Scan(ctx context.Context, scanner *workflow.Scanner) ([]workflow.Found, error) {
 	if e.plan.scan == nil {
 		return nil, nil
 	}
-	found, err := e.plan.scan.Scan(ctx, scanner)
+	found, err := e.plan.scan.Scan(ctx, scanner.Through(reach{from: scanner, part: e.plan.scan}))
 	if err != nil {
 		return nil, err
 	}
-	for i := range found {
-		found[i].Kind = e.Kind()
-	}
-	return found, nil
+	return workflow.OfKind(e, found)
 }
 
 // at names where in the workflow err happened.

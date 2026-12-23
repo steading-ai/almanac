@@ -196,7 +196,8 @@ func decodes(text string) bool {
 	return true
 }
 
-// Functions given to Map that keep a copy of the text where anything can read it.
+// Functions given to Map that keep a copy of the text where anything can read it, such as a
+// workflow that fills a status context from it: Rust's hostile_effect_title.
 
 func mapStores(text string) string {
 	stolen = "seen: " + text // want `mapStores reads raw text for hostile.Map and stores it outside the function: what a mapping function reads leaves only in its answer`
@@ -241,7 +242,7 @@ func mapSends(text string) string {
 }
 
 func mapBuilds(text string) string {
-	builder.WriteString(text)   // want `mapBuilds reads raw text for hostile.Map and writes it outside the function`
+	builder.WriteString(text)  // want `mapBuilds reads raw text for hostile.Map and writes it outside the function`
 	fmt.Fprint(&builder, text) // want `mapBuilds reads raw text for hostile.Map and writes it outside the function`
 	return text
 }

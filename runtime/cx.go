@@ -24,18 +24,14 @@ type runCx struct {
 	rt     *Runtime
 	run    store.Run
 	may    []effect.Kind
-	agents []string
+	agents []agent.Info
 
 	mu     sync.Mutex
 	counts map[string]int
 }
 
 func (r *Runtime) newCx(run store.Run, w workflow.Registered) *runCx {
-	agents := make([]string, 0, len(w.Agents()))
-	for _, a := range w.Agents() {
-		agents = append(agents, a.Name)
-	}
-	return &runCx{rt: r, run: run, may: w.May(), agents: agents, counts: map[string]int{}}
+	return &runCx{rt: r, run: run, may: w.May(), agents: w.Agents(), counts: map[string]int{}}
 }
 
 // Record implements workflow.Cx. What it returns is what the store holds, so the first run and
@@ -169,7 +165,10 @@ func (c *runCx) Screen(ctx context.Context, question string, text hostile.Of[str
 // Agent implements workflow.Cx. The answer is recorded tagged as hostile.
 func (c *runCx) Agent(ctx context.Context, call agent.Call) (hostile.Of[json.RawMessage], error) {
 	name := call.Agent()
-	if !slices.Contains(c.agents, name) {
+	if !slices.ContainsFunc(c.agents, call.MadeBy) {
+		if slices.ContainsFunc(c.agents, func(a agent.Info) bool { return a.Name == name }) {
+			return hostile.Of[json.RawMessage]{}, fmt.Errorf("agent %q is declared by this workflow with another prompt or grant, so it is not called: call the agent the workflow declares, or declare this one under a name of its own, so the manifest shows it", name)
+		}
 		return hostile.Of[json.RawMessage]{}, fmt.Errorf("agent %q is not declared by this workflow, so it is not called: declare it among the workflow's agents, so the manifest shows it", name)
 	}
 	harness, ok := c.rt.providers.HarnessFor(name)

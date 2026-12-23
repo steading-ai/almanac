@@ -19,10 +19,13 @@ package vocab
 
 import (
 	"cmp"
+	"fmt"
 	"regexp"
 	"slices"
 
 	"github.com/ivy/almanac/diag"
+	"github.com/ivy/almanac/effect"
+	"github.com/ivy/almanac/providers"
 )
 
 // Vocabulary is the parts one almanac's workflows can use. Every vocabulary holds the built-in
@@ -87,6 +90,8 @@ func (v *Vocabulary) add(entry *Entry, problem string) {
 		}
 	case entry.Label == "":
 		problem = "it has no label, and views and the manifest show a part by its label"
+	default:
+		problem = writeProblem(entry.Needs)
 	}
 	if problem != "" {
 		v.problems = append(v.problems, diag.InvalidVocabulary(cmp.Or(entry.Name, "(no name)"), problem))
@@ -98,4 +103,21 @@ func (v *Vocabulary) add(entry *Entry, problem string) {
 	}
 	v.entries[entry.Name] = entry
 	v.order = append(v.order, entry.Name)
+}
+
+// writers are the providers that change things outside. Only the runtime uses them, to deliver
+// what a run decided, so no part of a vocabulary may need one.
+var writers = []providers.Requirement{
+	providers.Require[effect.Forge](),
+	providers.Require[effect.Tracker](),
+	providers.Require[effect.Sweep](),
+}
+
+func writeProblem(needs []providers.Requirement) string {
+	for _, need := range needs {
+		if slices.Contains(writers, need) {
+			return fmt.Sprintf("it needs %s, which writes to the outside: a part only reads, and a workflow writes by deciding an effect", need.Name())
+		}
+	}
+	return ""
 }

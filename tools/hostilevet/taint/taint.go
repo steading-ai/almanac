@@ -7,7 +7,8 @@
 //     a function variable, or a bound method, any of which could carry the text out.
 //   - A function given to Narrow or Classify reads raw text and answers a question. It does
 //     not format that text with fmt, +, string(...), a strings.Builder or a bytes.Buffer,
-//     or store it outside itself.
+//     or store it outside itself. A function given to Map may format the text, because its
+//     answer stays hostile, but does not print it or store it outside itself.
 //   - Only package hostile reads the "$untrusted" tag, and only the boundary packages listed
 //     in boundaries import hostile/reveal.
 //   - A closed type has only unexported fields, its values are declared as package-level
@@ -16,6 +17,10 @@
 //   - An event type, an observer's reading, a worker's input or answer, a recorded fact and a
 //     prompt variable have the shape hostile.CheckObserved or hostile.CheckClean requires, so
 //     what start-up or a run would refuse is refused when the package is built.
+//   - An agent's prompt is a constant, or a file read where a package-level variable is
+//     declared, so nothing chooses its text while the binary runs.
+//   - Only package runtime calls a method of effect.Forge or effect.Tracker, so nothing is
+//     written to the outside but what a run decided.
 //
 // Package hostile, the packages under it, and this analyzer are exempt: they implement the
 // rules.
@@ -57,6 +62,8 @@ func run(pass *analysis.Pass) (any, error) {
 	checkClosed(pass, root)
 	checkTitles(pass, root)
 	checkShapes(pass, root)
+	checkPrompts(pass, root)
+	checkWrites(pass, root)
 	return nil, nil
 }
 

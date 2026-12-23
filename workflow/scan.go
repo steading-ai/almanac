@@ -12,21 +12,29 @@ import (
 
 // Scanner is what a scan can reach. It lists subjects: deciding about them is a run's job.
 type Scanner struct {
-	providers *providers.Set
-	only      *hostile.Slug
+	from Lookup
+	only *hostile.Slug
 }
 
 // NewScanner is a scanner over every repository the providers can see.
-func NewScanner(set *providers.Set) *Scanner { return &Scanner{providers: set} }
+func NewScanner(set *providers.Set) *Scanner { return &Scanner{from: provided{set}} }
 
 // Only is a scanner for the one repository a backfill named.
 func (s *Scanner) Only(repo hostile.Slug) *Scanner {
-	return &Scanner{providers: s.providers, only: &repo}
+	return &Scanner{from: s.from, only: &repo}
 }
 
+// Through is a scanner that reaches its providers through from, which may refuse some.
+func (s *Scanner) Through(from Lookup) *Scanner { return &Scanner{from: from, only: s.only} }
+
 // Provider is the provider need names, set up in the binary.
-func (s *Scanner) Provider(need providers.Requirement) (any, error) {
-	found, ok := s.providers.Get(need)
+func (s *Scanner) Provider(need providers.Requirement) (any, error) { return s.from.Provider(need) }
+
+// provided looks a provider up in the binary's set.
+type provided struct{ set *providers.Set }
+
+func (p provided) Provider(need providers.Requirement) (any, error) {
+	found, ok := p.set.Get(need)
 	if !ok {
 		return nil, fmt.Errorf("no provider for %s: provide one where the almanac sets up its providers, and require it so start-up checks it", need.Name())
 	}
@@ -82,4 +90,17 @@ func ScannedPull[E any, P interface {
 func (f Found) AtState(state string) Found {
 	f.DeliveryID += "~" + state
 	return f
+}
+
+// OfKind is what w's scan found, each as an event of w's own kind, or an error if the scan found
+// an event w does not handle. Scanned and ScannedPull give a Found the kind of the event it was
+// found as; one with no kind, made by hand, is taken for w's.
+func OfKind(w Registered, found []Found) ([]Found, error) {
+	for i, f := range found {
+		if f.Kind != "" && !w.Handles(f.Kind) {
+			return nil, fmt.Errorf("%s is a %s event, and %s handles %s: scan for the event the workflow is on", f.DeliveryID, f.Kind, w.Name(), w.Kind())
+		}
+		found[i].Kind = w.Kind()
+	}
+	return found, nil
 }
