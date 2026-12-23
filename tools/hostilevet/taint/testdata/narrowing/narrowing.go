@@ -253,6 +253,84 @@ func mapPrints(text string) string {
 	return text
 }
 
+// Text kept as the key of a map is kept, whatever is stored under it.
+
+var (
+	seen   = map[string]bool{}
+	counts = map[string]int{}
+	nested = map[string]map[string]bool{}
+	pairs  = map[[2]string]bool{}
+	index  struct{ words map[string]bool }
+	last   int
+)
+
+func keys(text string) bool {
+	seen[text] = true                      // want `keys reads raw text for hostile.Narrow and stores it outside the function`
+	seen[strings.ToLower(text)] = true     // want `keys reads raw text for hostile.Narrow and stores it outside the function`
+	index.words[text[1:]] = true           // want `keys reads raw text for hostile.Narrow and stores it outside the function`
+	pairs[[2]string{"title", text}] = true // want `keys reads raw text for hostile.Narrow and stores it outside the function`
+	nested[text]["seen"] = true            // want `keys reads raw text for hostile.Narrow and stores it outside the function`
+	nested["seen"][text] = true            // want `keys reads raw text for hostile.Narrow and stores it outside the function`
+	_, seen[text] = counts["n"]            // want `keys reads raw text for hostile.Narrow and stores it outside the function`
+	return true
+}
+
+func countsKeys(text string) bool {
+	counts[text]++    // want `countsKeys reads raw text for hostile.Narrow and stores it outside the function`
+	counts[text] += 2 // want `countsKeys reads raw text for hostile.Narrow and stores it outside the function`
+	return true
+}
+
+func ranges(text string) bool {
+	for _, stolen = range strings.Fields(text) { // want `ranges reads raw text for hostile.Narrow and stores it outside the function`
+	}
+	for counts[text] = range 3 { // want `ranges reads raw text for hostile.Narrow and stores it outside the function`
+	}
+	return true
+}
+
+func keepsLocalKeys(text string) bool {
+	local := map[string]bool{}
+	local[text] = true
+	seen = local // want `keepsLocalKeys reads raw text for hostile.Narrow and stores it outside the function`
+	tally := map[string]int{}
+	tally[text]++
+	counts = tally // want `keepsLocalKeys reads raw text for hostile.Narrow and stores it outside the function`
+	return true
+}
+
+func keepsLiteral(text string) bool {
+	seen = map[string]bool{text: true} // want `keepsLiteral reads raw text for hostile.Narrow and stores it outside the function`
+	return true
+}
+
+func mapKeys(text string) string {
+	seen[text] = true // want `mapKeys reads raw text for hostile.Map and stores it outside the function`
+	return text
+}
+
+// distinct keeps the text only in a map of its own, and what it stores outside is no text.
+func distinct(text string) bool {
+	words := map[string]int{}
+	for _, word := range strings.Fields(text) {
+		words[word]++
+	}
+	last = len(words)
+	counts["titles"] = len(text)
+	counts["seen"] += words[text]
+	return len(words) > 1
+}
+
+func keyed(title hostile.Of[string]) {
+	_ = hostile.Narrow(title, keys)
+	_ = hostile.Narrow(title, countsKeys)
+	_ = hostile.Narrow(title, ranges)
+	_ = hostile.Narrow(title, keepsLocalKeys)
+	_ = hostile.Narrow(title, keepsLiteral)
+	_ = hostile.Map(title, mapKeys)
+	_ = hostile.Narrow(title, distinct)
+}
+
 func refusedMaps(title hostile.Of[string]) {
 	_ = hostile.Narrow(title, decodes)
 	_ = hostile.Map(title, mapStores)
