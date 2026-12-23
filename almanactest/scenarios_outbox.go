@@ -118,7 +118,7 @@ func describeOutbox(w *world) {
 	})
 }
 
-// describeModes is live, dry-run and read-only (R-34, ADR 2).
+// describeModes is live, dry-run and read-only (R-34, ADR 3).
 func describeModes(w *world) {
 	updates := []workflow.Registered{dependencyUpdates}
 

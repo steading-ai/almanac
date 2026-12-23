@@ -50,7 +50,7 @@ linters:
         - pattern: ^testing\.
           msg: use Ginkgo and Gomega; testing belongs only in *_suite_test.go
         # Every process Almanac spawns is a sandbox or the agent harness
-        # (docs/adrs/0002-go-and-a-workflow-model.md, §Processes).
+        # (docs/adrs/0003-go-and-a-workflow-model.md, §Processes).
         - pattern: .*
           pkg: ^os/exec$
           msg: only sandbox/podman and harness/claude may spawn processes

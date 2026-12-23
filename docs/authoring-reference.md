@@ -1,6 +1,12 @@
 # Authoring API
 
-The parts of the library a workflow uses. All are in `almanac::prelude`. `cargo doc --open` documents the rest.
+The application entrypoint and workflow API. Workflow types and macros are in `almanac::prelude`. `cargo doc --open` documents the rest.
+
+## Application entrypoint
+
+`almanac::Application` groups the binary's `name`, `workflows`, provider `setup`, and custom `verbs`. Its `run()` method runs the shared CLI with the process arguments and environment. `almanac::main` and `almanac::main_with` remain available.
+
+An almanac can expose an `application() -> almanac::Application` function from its library and call `application().run()` in `main`. Tests can inspect the workflow registrations without parsing CLI arguments or setting up providers. Constructing an `Application` calls neither callback.
 
 ## `#[workflow]`
 
@@ -28,6 +34,7 @@ On an async function taking `&Cx` and the event, returning `Result<Facts, Halt>`
 | `File` | Files an issue. Its title is a `Title`, and its body stays `Untrusted`. |
 | `Ask` | Asks a person. With `pull: Some(n)` it comments on that pull request, mentioning and assigning them. Without one it files an issue that does the same. |
 | `Push` | Commits a checked patch to a pull request's own branch. Only `DEFAULT_POLICY.check` produces what it takes. |
+| `Resolve` | Closes tracker work with its evidence attached. `item` is `Item::Named` for the tracker's own name for an entry, or `Item::Filed { key }` for whatever this workflow filed under one of its keys. `evidence` is a `Title`, so only checked values reach it. The GitHub tracker closes only issues labelled `almanac`. |
 
 ## `Cx`
 

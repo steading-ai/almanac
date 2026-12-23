@@ -20,7 +20,7 @@ pub mod testing;
 pub mod wire;
 pub mod workflow;
 
-pub use app::{Said, Verb, main, main_with};
+pub use app::{Application, Said, Verb, main, main_with};
 pub use taint::__private;
 
 /// Everything a workflow author needs.
@@ -31,7 +31,9 @@ pub mod prelude {
     pub use crate::config::Config;
     pub use crate::cooled::{Age, Cooled, Published};
     pub use crate::cx::{Attempts, Cx, Halt, StepError};
-    pub use crate::effect::{AttestState, Effect, EffectKind, Forge, Mode, Push, Sweep, Tracker};
+    pub use crate::effect::{
+        AttestState, Effect, EffectKind, Forge, Item, Mode, Push, Resolving, Sweep, Tracker,
+    };
     pub use crate::patch::{Change, Checked, DEFAULT_POLICY, Patch, PatchPolicy, Rejection};
     pub use crate::providers::Providers;
     pub use crate::taint::{Clean, Finite, Invalid, Observed, Sha, Slug, Title, Untrusted};

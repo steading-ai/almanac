@@ -1,6 +1,6 @@
 # Safety rules in Go
 
-The Rust almanac proves its safety rules with compile-fail cases in [`crates/fails/tests/ui/`](../crates/fails/tests/ui/): each file is a workflow, or a part of one, that `rustc` must refuse. This page says what each case became in the Go almanac, when it is refused, and which Go spec proves it. [ADR 2](adrs/0002-go-and-a-workflow-model.md) explains why: a workflow is a model built by a Go DSL, so a rule is now a Go type error, a finding of the `hostilevet` analyzer, or a refusal by the checker or the vocabulary when the binary starts.
+The Rust almanac proves its safety rules with compile-fail cases in [`crates/fails/tests/ui/`](../crates/fails/tests/ui/): each file is a workflow, or a part of one, that `rustc` must refuse. This page says what each case became in the Go almanac, when it is refused, and which Go spec proves it. [ADR 3](adrs/0003-go-and-a-workflow-model.md) explains why: a workflow is a model built by a Go DSL, so a rule is now a Go type error, a finding of the `hostilevet` analyzer, or a refusal by the checker or the vocabulary when the binary starts.
 
 `docs/safety_rules_test.go` fails if a case in `crates/fails/tests/ui/` has no row here, if a row names a spec file that does not exist or does not mention the case, or if a row that fires at run time or is weakened does not say why.
 

@@ -7,6 +7,7 @@
 - Almanac is a Rust library and CLI for building almanacs: self-contained binaries of event-driven workflows, deterministic up to the point of inference.
 - The goal is a ready-to-run almanac that gets every Renovate pull request across the operator's repositories into a mergeable state. Success is defined in `docs/prd.md` under "Done when".
 - Everything must work locally against fakes and a simulated forge. No live service, model, or network is needed to build or test.
+- Almanac is a [Steading](https://stead.ing/) component. The [Steading wiki](https://github.com/steading-ai/wiki) owns suite-level facts: Almanac's role, status, and direction are on its [almanac page](https://github.com/steading-ai/wiki/blob/main/pages/almanac.md), and contributing, governance, and the tech stack on their own pages. Where this repository's docs disagree with the wiki on those, the wiki is right.
 
 ## Repo map
 
@@ -21,6 +22,7 @@ crates/claude/        a Harness on the Claude Code CLI, its sandbox tools, and a
 crates/registry/      publish times and package diffs, read as data
 crates/advisory/      vulnerability advisories, and checking an update against one
 crates/github/        event types generated from specs/github, and GitHub providers
+crates/skift/         a Tracker that files work and questions as skift nodes, over Connect JSON
 crates/simforge/      a local GitHub for tests: HTTP API, scenarios, signed webhooks, failure injection
 crates/definitions/   sample workflows and the runtime's behaviour tests
 crates/fails/         trybuild compile-fail cases; these prove the safety rules
@@ -32,6 +34,10 @@ spikes/               throwaway proofs behind decisions in docs/adrs
 tools/                the publication check
 xtask/                code generation: projections checked against pinned specs
 docs/                 user docs, plus vision, principles, requirements, roadmap
+site.yaml             the front page of almanac.stead.ing, and how its docs are arranged
+.github/workflows/    site.yml, which builds that site from site.yaml, README.md, and docs/; actions.lock,
+                      which pins each action's commit; and actions-lock.yml, which verifies it
+renovate.json5        Renovate config: updates the workflows' actions and actions.lock
 ```
 
 ## How to work here
@@ -48,8 +54,8 @@ docs/                 user docs, plus vision, principles, requirements, roadmap
 
 This repository is public, and everything pushed to it stays public.
 
-- Commit small, coherent changes to `main` with conventional commit messages, and push to `origin` once the gate passes. There are no pull requests.
-- Never publish anything that identifies the operator's infrastructure or private work: hostnames, network names, home-directory paths, private repository names, or unreleased project names.
+- Commit small, coherent changes with conventional commit messages, and open a pull request against `main` once the gate passes. Any maintainer in the steading-ai organization can merge: see [governance](https://github.com/steading-ai/wiki/blob/main/pages/governance.md#merging).
+- Never publish anything that identifies anyone's infrastructure or private work: hostnames, network names, home-directory paths, private repository names, or unreleased project names.
 - Fixtures are synthetic or come from public repositories. Reports, patches, and anything else derived from a private repository go in the gitignored `private/` directory.
 - `tools/check-public.sh` runs before every push. Never bypass it. It only catches what it knows about, so read what you are about to publish.
 - If something private is pushed, stop and report it. Do not try to rewrite public history.
@@ -69,7 +75,7 @@ This repository is public, and everything pushed to it stays public.
 
 ## Go rewrite
 
-The `go-rewrite` branch rewrites Almanac in Go, with workflows written in a Go DSL that builds a checked model. [ADR 2](docs/adrs/0002-go-and-a-workflow-model.md) is the design. Until the cutover the Rust implementation stays in the tree, unchanged and still gated by `make check`.
+The `go-rewrite` branch rewrites Almanac in Go, with workflows written in a Go DSL that builds a checked model. [ADR 3](docs/adrs/0003-go-and-a-workflow-model.md) is the design. Until the cutover the Rust implementation stays in the tree, unchanged and still gated by `make check`.
 
 - **Set up:** `mise install` adds Go, `golangci-lint`, `ginkgo` and `sqlc`.
 - **The Go gate:** `make go-check` runs `go-lint`, `go-test`, `go-test-db`, `go-test-sandbox`, `go-test-e2e` and `check-public`.

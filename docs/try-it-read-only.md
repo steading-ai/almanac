@@ -5,7 +5,7 @@ This shows where every open Renovate pull request in your account stands, and wh
 ## Build it
 
 ```bash
-git clone https://github.com/ivy/almanac
+git clone https://github.com/steading-ai/almanac
 cd almanac
 mise install
 cd almanacs/renovate

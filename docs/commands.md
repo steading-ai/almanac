@@ -39,7 +39,7 @@ Commands exit `0` on success and `1` on an error. `simulate` exits `0` when an e
 
 ## A Go almanac binary
 
-The Go rewrite ([ADR 2](adrs/0002-go-and-a-workflow-model.md)) builds each almanac binary on the `app` package, so every Go almanac has the same verbs. `--format json` may go anywhere on the line, and `--help` after a verb prints that verb's flags.
+The Go rewrite ([ADR 3](adrs/0003-go-and-a-workflow-model.md)) builds each almanac binary on the `app` package, so every Go almanac has the same verbs. `--format json` may go anywhere on the line, and `--help` after a verb prints that verb's flags.
 
 | Command | What it does |
 |---|---|

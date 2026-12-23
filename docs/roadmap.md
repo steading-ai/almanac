@@ -2,6 +2,8 @@
 
 Milestones are defined by what becomes possible, not by dates. Anything deferred is here with the milestone it belongs to.
 
+These milestones are for this first iteration, in Rust. Steading's direction for Almanac is a rewrite in Go against the suite's other components, with a single responsibility: watching the world. The [wiki's almanac page](https://github.com/steading-ai/wiki/blob/main/pages/almanac.md) holds that direction.
+
 ## M0: Proven locally
 
 Everything in [prd.md](prd.md), running against a simulated forge and PostgreSQL, with a read-only pass over real pull requests and an evaluation of real repair quality.

@@ -13,7 +13,7 @@ DB_TESTS := binary(store_postgres) or binary(workflows_on_postgres) or binary(br
 SANDBOX_TESTS := binary(podman) or binary(real_cli)
 SLOW_TESTS := $(DB_TESTS) or $(SANDBOX_TESTS) or binary(scaffold)
 
-# Go rewrite targets (docs/adrs/0002-go-and-a-workflow-model.md) are go-*.
+# Go rewrite targets (docs/adrs/0003-go-and-a-workflow-model.md) are go-*.
 .PHONY: go-build go-lint go-test go-test-db go-test-sandbox go-test-e2e go-check go-generate
 .PHONY: all build package test test-db test-sandbox test-e2e test-scaffold test-fast lint fmt generate generated sqlx-prepare check-public verify-units check-isolated-demo check clean
 

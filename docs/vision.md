@@ -4,7 +4,7 @@ Almanac is how one operator's software keeps itself maintained. It watches for t
 
 ## The problem
 
-On 2026-11-05 the operator's GitHub account had 119 open pull requests, and 97 of them were dependency updates. All 10 open Renovate pull requests in `ivy/thicket` dated from October, and 5 of those had failing checks. Automerging after a cooldown clears the healthy updates and does nothing for the broken ones.
+On 2026-11-05 one operator's GitHub account had 119 open pull requests, and 97 of them were dependency updates. All 10 open Renovate pull requests in `steading-ai/thicket` dated from October, and 5 of those had failing checks. Automerging after a cooldown clears the healthy updates and does nothing for the broken ones.
 
 Vulnerability response has the same shape. When a certificate authority was compromised, tracing exposure across everything that trusted it took a hand-written pull request, and its overlap with an open Renovate pull request was left as a note for someone to act on.
 
@@ -34,7 +34,9 @@ Each almanac receives events, deduplicates and correlates them, gathers facts th
 
 ## Relationship to other tools
 
-Almanac starts as its own project, and it is built to stand alone. It is intended to sit upstream of a tracker, which holds the plan, and workers, which carry it out: Almanac is how things outside the plan get into it. That integration is deferred, so the interfaces that would carry it stay narrow. See [roadmap.md](roadmap.md).
+Almanac is a component of [Steading](https://stead.ing/). Its role in the suite is to watch the world and get eventful things into [skift](https://github.com/steading-ai/skift), which holds the plan, so that other components, such as [mill](https://github.com/steading-ai/mill), can carry it out: Almanac is how things outside the plan get into it.
+
+This first iteration is built to stand alone, and duplicates parts of the suite instead of integrating with them: it runs its own agents in its own sandboxes. A workflow can file work and questions in skift through `skift::SkiftTracker`. The direction is a rewrite in Go against the other components, and the [wiki's almanac page](https://github.com/steading-ai/wiki/blob/main/pages/almanac.md) holds it. See also [roadmap.md](roadmap.md).
 
 ## What success looks like
 

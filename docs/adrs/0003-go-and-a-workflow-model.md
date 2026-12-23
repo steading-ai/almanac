@@ -1,4 +1,4 @@
-# 2. Rewrite in Go, with workflows as a checked model built by a Go DSL
+# 3. Rewrite in Go, with workflows as a checked model built by a Go DSL
 
 ## Status
 
