@@ -2,6 +2,7 @@ package almanactest
 
 import (
 	"context"
+	"sync"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -13,9 +14,14 @@ import (
 )
 
 // scriptedLease is held in each of terms in turn, once per question, and then in the last.
-type scriptedLease struct{ terms []int64 }
+type scriptedLease struct {
+	mu    sync.Mutex
+	terms []int64
+}
 
 func (l *scriptedLease) Hold(context.Context) (store.Term, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	term := l.terms[0]
 	if len(l.terms) > 1 {
 		l.terms = l.terms[1:]

@@ -22,6 +22,8 @@ const handover = 2 * time.Second
 type Link struct {
 	store.Roster
 	Down func() error
+	// Answered, if set, runs once the store has answered a Beat, before the process sees it.
+	Answered func(ctx context.Context)
 }
 
 // Join implements store.Roster.
@@ -37,7 +39,11 @@ func (l *Link) Beat(ctx context.Context, worker string) (store.Roll, error) {
 	if err := l.Down(); err != nil {
 		return store.Roll{}, err
 	}
-	return l.Roster.Beat(ctx, worker)
+	roll, err := l.Roster.Beat(ctx, worker)
+	if l.Answered != nil {
+		l.Answered(ctx)
+	}
+	return roll, err
 }
 
 // Remove implements store.Roster.
@@ -67,14 +73,25 @@ type Process struct {
 // NewProcess opens a process on st's scope, closed when the spec ends.
 func NewProcess(st store.Store, handover time.Duration) *Process {
 	p := &Process{}
-	p.Lease = lease.New(&Link{Roster: st.Roster(), Down: func() error {
-		p.running.Lock()
-		defer p.running.Unlock()
-		if p.cut.Load() {
-			return store.Unavailable(errors.New("this process is cut off"))
-		}
-		return nil
-	}}, handover)
+	p.Lease = lease.New(&Link{
+		Roster: st.Roster(),
+		Down: func() error {
+			p.running.Lock()
+			defer p.running.Unlock()
+			if p.cut.Load() {
+				return store.Unavailable(errors.New("this process is cut off"))
+			}
+			return nil
+		},
+		Answered: func(ctx context.Context) {
+			if stop, ok := ctx.Value(stopKey{}).(*Stop); ok {
+				stop.once.Do(func() {
+					close(stop.Stopped)
+					<-stop.Resume
+				})
+			}
+		},
+	}, handover)
 	ginkgo.DeferCleanup(p.Close)
 	return p
 }
@@ -88,6 +105,21 @@ func (p *Process) Cut() { p.cut.Store(true) }
 func (p *Process) Stall() (resume func()) {
 	p.running.Lock()
 	return p.running.Unlock
+}
+
+// Stop stops a process once, between the store's answer to a question and its reading of it.
+type Stop struct {
+	// Stopped is closed once the process has stopped. Close Resume to have it go on.
+	Stopped, Resume chan struct{}
+	once            sync.Once
+}
+
+type stopKey struct{}
+
+// StopAnswered is ctx for the one question to stop in.
+func StopAnswered(ctx context.Context) (context.Context, *Stop) {
+	stop := &Stop{Stopped: make(chan struct{}), Resume: make(chan struct{})}
+	return context.WithValue(ctx, stopKey{}, stop), stop
 }
 
 // Mend ends a Cut.
@@ -215,6 +247,51 @@ func describeLease(s *spec) {
 		gomega.Eventually(func() error { _, err := first.Hold(s.ctx); return err }).Should(gomega.Succeed())
 		gomega.Expect(hold(first)).To(gomega.BeZero(), "it comes back as a standby")
 		gomega.Expect(hold(second).ID).To(gomega.BeEquivalentTo(2))
+	})
+
+	// stopped has p ask for the lease and stop before it reads the answer. The channel gets whether
+	// the term it was then given was live.
+	stopped := func(p *Process) (stop *Stop, live <-chan bool) {
+		ginkgo.GinkgoHelper()
+		ctx, stop := StopAnswered(s.ctx)
+		got := make(chan bool, 1)
+		go func() {
+			term, err := p.Hold(ctx)
+			got <- err == nil && term != (store.Term{}) && !term.Over()
+		}()
+		gomega.Eventually(stop.Stopped).Should(gomega.BeClosed())
+		return stop, got
+	}
+
+	ginkgo.It("is not held on an answer its holder read only after another had taken it", func() {
+		first, second := process("a"), process("a")
+		hold(first)
+		gomega.Expect(hold(second)).To(gomega.BeZero())
+		stop, live := stopped(first)
+		gomega.Eventually(held(second)).WithTimeout(3 * handover).WithPolling(handover / 40).Should(gomega.BeEquivalentTo(2))
+		close(stop.Resume)
+		gomega.Eventually(live).Should(gomega.Receive(gomega.BeFalse()), "two processes hold a live term at once")
+		gomega.Expect(hold(second).ID).To(gomega.BeEquivalentTo(2))
+	})
+
+	ginkgo.It("is still held by a process that was stopped for long while nobody else was there", func() {
+		only := process("a")
+		hold(only)
+		stop, live := stopped(only)
+		time.Sleep(handover * 5 / 4)
+		close(stop.Resume)
+		gomega.Eventually(live).Should(gomega.Receive(gomega.BeTrue()), "it asks again")
+	})
+
+	ginkgo.It("does not go to a worker that is not listed", func() {
+		roster := s.open("a").Roster()
+		ginkgo.DeferCleanup(roster.Close)
+		gomega.Expect(roster.Join(s.ctx, "one")).To(gomega.Succeed())
+		gomega.Expect(roster.Take(s.ctx, "one", "")).To(gomega.BeEquivalentTo(1))
+		gomega.Expect(roster.Remove(s.ctx, "one", 0)).To(gomega.BeTrue())
+		gomega.Expect(roster.Take(s.ctx, "removed while it asked", "one")).To(gomega.BeZero())
+		gomega.Expect(roster.Join(s.ctx, "two")).To(gomega.Succeed())
+		gomega.Expect(roster.Take(s.ctx, "two", "one")).To(gomega.BeEquivalentTo(2))
 	})
 
 	ginkgo.It("tells one that awaits it as soon as the holder shows it is alive, or is known to be gone", func() {
