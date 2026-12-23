@@ -56,7 +56,8 @@ func (r roster) Remove(_ context.Context, worker string, beat int64) (bool, erro
 func (r roster) Take(_ context.Context, worker, last string) (int64, error) {
 	r.s.mu.Lock()
 	defer r.s.mu.Unlock()
-	if _, listed := r.s.workers[last]; listed || r.s.holder != last {
+	_, listed := r.s.workers[worker]
+	if _, lives := r.s.workers[last]; !listed || lives || r.s.holder != last {
 		return 0, nil
 	}
 	r.s.holder = worker

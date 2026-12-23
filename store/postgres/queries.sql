@@ -52,9 +52,11 @@ WHERE w.almanac = @almanac;
 DELETE FROM workers WHERE almanac = @almanac AND id = @worker AND beat = @beat;
 
 -- name: Take :one
--- Gives a worker the lease if the last holder still has it and is not listed. No row means it
--- was not free.
-INSERT INTO leases (almanac, holder, term) VALUES (@almanac, @worker, 1)
+-- Gives a worker the lease if it is listed, and the last holder still has it and is not. No row
+-- means it did not. The worker's row stays until this is done.
+INSERT INTO leases (almanac, holder, term)
+SELECT t.almanac, t.id, 1 FROM workers t WHERE t.almanac = @almanac AND t.id = @worker
+FOR KEY SHARE OF t
 ON CONFLICT (almanac) DO UPDATE SET holder = EXCLUDED.holder, term = leases.term + 1
 WHERE leases.holder = @last
   AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.almanac = leases.almanac AND w.id = leases.holder)

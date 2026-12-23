@@ -72,24 +72,37 @@ func (l *Lease) Hold(ctx context.Context) (store.Term, error) {
 	if l.closed() {
 		return store.Term{}, nil
 	}
+	for {
+		held, err := l.ask(ctx)
+		if err != nil || !held {
+			return store.Term{}, err
+		}
+		if term := l.tenure.current(); term != (store.Term{}) {
+			return term, nil
+		}
+		// This process was stopped before it read the answer, for so long that another may have
+		// taken the lease since. So it asks again.
+	}
+}
+
+// ask is whether the store says that this process holds the lease, after taking it if it is free.
+func (l *Lease) ask(ctx context.Context) (bool, error) {
 	ctx, cancel := l.limit(ctx)
 	defer cancel()
 	asked := time.Now()
 	roll, err := l.look(ctx)
-	if err != nil {
-		return store.Term{}, err
+	if err != nil || roll.Holder == l.worker {
+		return err == nil, err
 	}
-	if roll.Holder != l.worker {
-		if roll.Lists(roll.Holder) {
-			return store.Term{}, nil
-		}
-		term, err := l.roster.Take(ctx, l.worker, roll.Holder)
-		if err != nil || term == 0 {
-			return store.Term{}, err
-		}
-		l.tenure.confirm(l.worker, term, asked.Add(l.valid()))
+	if roll.Lists(roll.Holder) {
+		return false, nil
 	}
-	return l.tenure.current(), nil
+	term, err := l.roster.Take(ctx, l.worker, roll.Holder)
+	if err != nil || term == 0 {
+		return false, err
+	}
+	l.tenure.confirm(l.worker, term, asked.Add(l.valid()))
+	return true, nil
 }
 
 // Await waits until it is known whether the process that last held the lease is
@@ -259,10 +272,22 @@ type tenure struct {
 	until time.Time
 }
 
+// current is the term, unless it is over. It does not wait for lapse, which can run late in a
+// process that was stopped.
 func (t *tenure) current() store.Term {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if passed(t.until) {
+		t.endLocked()
+	}
 	return t.term
+}
+
+// passed goes by the wall clock too, because the monotonic one can stand still while the host
+// sleeps.
+func passed(until time.Time) bool {
+	now := time.Now()
+	return !now.Before(until) || !now.Round(0).Before(until.Round(0))
 }
 
 // confirm has the term id last until a time, starting it if it is a new one or
@@ -287,8 +312,8 @@ func (t *tenure) lapse(ends chan struct{}) {
 	if t.ends != ends {
 		return
 	}
-	if left := time.Until(t.until); left > 0 {
-		time.AfterFunc(left, func() { t.lapse(ends) })
+	if !passed(t.until) {
+		time.AfterFunc(time.Until(t.until), func() { t.lapse(ends) })
 		return
 	}
 	t.endLocked()

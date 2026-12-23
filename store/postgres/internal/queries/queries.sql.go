@@ -930,7 +930,9 @@ func (q *Queries) StartedSince(ctx context.Context, arg StartedSinceParams) ([]S
 }
 
 const take = `-- name: Take :one
-INSERT INTO leases (almanac, holder, term) VALUES ($1, $2, 1)
+INSERT INTO leases (almanac, holder, term)
+SELECT t.almanac, t.id, 1 FROM workers t WHERE t.almanac = $1 AND t.id = $2
+FOR KEY SHARE OF t
 ON CONFLICT (almanac) DO UPDATE SET holder = EXCLUDED.holder, term = leases.term + 1
 WHERE leases.holder = $3
   AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.almanac = leases.almanac AND w.id = leases.holder)
@@ -943,8 +945,8 @@ type TakeParams struct {
 	Last    string
 }
 
-// Gives a worker the lease if the last holder still has it and is not listed. No row means it
-// was not free.
+// Gives a worker the lease if it is listed, and the last holder still has it and is not. No row
+// means it did not. The worker's row stays until this is done.
 func (q *Queries) Take(ctx context.Context, arg TakeParams) (int64, error) {
 	row := q.db.QueryRow(ctx, take, arg.Almanac, arg.Worker, arg.Last)
 	var term int64

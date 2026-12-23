@@ -45,7 +45,7 @@ curl -f http://127.0.0.1:8787/readyz
 
 The Go almanac of the rewrite answers on `127.0.0.1:8790/healthz`, and its broker on `127.0.0.1:8789/readyz`. A Go almanac's `/healthz` answers `503` until it has reached its database, and while it has lost it. A run that meets a lost database waits for it and finishes when it returns, without a restart, and `/healthz` answers `503` while one waits.
 
-Two Go processes of one almanac do not act at once. The second takes deliveries and scans, logs `leaving runs and deliveries to another process`, and takes over within a minute or so of the first going away.
+Two Go processes of one almanac do not act at once. The second takes deliveries and scans, logs `leaving runs and deliveries to another process`, and takes over within a minute or so of the first going away. An older Go build does not know this rule, so stop it before you start a newer one.
 
 Each process shows in the database, every second or two, that it is alive. One that stops cleanly is replaced at once. One that crashed is replaced once another process has watched it stay silent for 15 seconds, so a restart after a crash takes that long to report ready, and then runs again what the crash interrupted. A database outage counts for nothing: however long it lasts, a process that was working before it keeps its runs after it.
 

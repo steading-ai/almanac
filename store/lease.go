@@ -69,8 +69,8 @@ type Roster interface {
 	// Remove takes worker off the list if its counter still stands at beat, and
 	// reports whether it did.
 	Remove(ctx context.Context, worker string, beat int64) (bool, error)
-	// Take gives worker the lease if last still has it and is gone. It returns
-	// the new term's ID, and 0 if the lease was not free.
+	// Take gives worker the lease if worker is listed, and last still has it and
+	// is gone. It returns the new term's ID, and 0 if it did not.
 	Take(ctx context.Context, worker, last string) (int64, error)
 	// Close ends the roster's connection to the store, and removes nobody.
 	Close()
