@@ -155,6 +155,18 @@ var _ = Describe("The PostgreSQL store", Label("db"), func() {
 		Expect(second.Run.Payload).To(MatchJSON(`"new"`))
 	})
 
+	It("says when trying again may work, and when it would not", func(ctx SpecContext) {
+		s := postgres.New(migrated(ctx), "lost")
+		_, err := s.Admit(ctx, "t", "d1", queue("a key PostgreSQL refuses \x00", "1"))
+		Expect(err).NotTo(MatchError(store.ErrUnavailable))
+
+		away, err := pgxpool.New(ctx, "postgres://nobody@127.0.0.1:1/none")
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(away.Close)
+		_, err = postgres.New(away, "lost").Undelivered(ctx)
+		Expect(err).To(MatchError(store.ErrUnavailable))
+	})
+
 	It("migrates once when almanacs start at once", func(ctx SpecContext) {
 		url := pgtest.Database()
 		errs := make(chan error, 4)

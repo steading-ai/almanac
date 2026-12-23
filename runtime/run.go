@@ -168,7 +168,7 @@ func (r *Runtime) work(ctx context.Context, budgets []store.Budget, report func(
 }
 
 // finish runs a claimed run and releases it with what it decided. A run cut short because ctx
-// ended is left running, so recovery requeues it on the next start.
+// ended, or because the store stayed lost, is left running, so recovery requeues it.
 func (r *Runtime) finish(ctx context.Context, run store.Run) (Outcome, error) {
 	w, ok := r.workflow(run.Workflow)
 	if !ok {
@@ -178,8 +178,24 @@ func (r *Runtime) finish(ctx context.Context, run store.Run) (Outcome, error) {
 	if d.outcome.Result == Failed && ctx.Err() != nil {
 		return Outcome{}, ctx.Err()
 	}
-	ending := store.Ending{Links: d.links, Effects: d.planned, Traces: r.traces(run, d.outcome)}
-	if err := r.store.Release(ctx, run.ID, ending, r.mode); err != nil {
+	if d.lost != nil {
+		return Outcome{}, d.lost
+	}
+	release := func(ending store.Ending) error {
+		return r.persist(ctx, func(ctx context.Context) error { return r.store.Release(ctx, run.ID, ending, r.mode) })
+	}
+	err := release(store.Ending{Links: d.links, Effects: d.planned, Traces: r.traces(run, d.outcome)})
+	if err != nil && ctx.Err() == nil && !unavailable(err) {
+		d.outcome = Outcome{Result: Failed, RunID: run.ID, Workflow: w.Name(), Reason: "what this run decided could not be recorded: " + err.Error()}
+		if !errors.Is(err, store.ErrInterrupted) {
+			// The store would refuse it again, so end the run without it: a run left running
+			// holds its key.
+			err = release(store.Ending{})
+		} else {
+			err = nil
+		}
+	}
+	if err != nil {
 		return Outcome{}, err
 	}
 	r.logFinished(d.outcome)
@@ -192,6 +208,8 @@ type decision struct {
 	links   []workflow.Subject
 	// planned are the allowed effects as the outbox stores them.
 	planned []json.RawMessage
+	// lost is the error of a store that stayed lost, so the run decided nothing.
+	lost error
 }
 
 // execute runs w on a run, then checks what it decided: effects the workflow did not declare
@@ -200,7 +218,7 @@ type decision struct {
 func (r *Runtime) execute(ctx context.Context, w workflow.Registered, run store.Run) decision {
 	cx := r.newCx(run, w)
 	ended := func(result Result, reason string) decision {
-		return decision{outcome: Outcome{Result: result, RunID: run.ID, Workflow: w.Name(), Reason: reason}}
+		return decision{outcome: Outcome{Result: result, RunID: run.ID, Workflow: w.Name(), Reason: reason}, lost: cx.lostStore()}
 	}
 	decided, err := w.Execute(ctx, cx, run.Payload)
 	var halt *workflow.Halt

@@ -221,8 +221,10 @@ const finishRun = `-- name: FinishRun :one
 WITH finished AS (
     UPDATE runs SET status = 'finished', finished_at = now()
     WHERE id = $1 AND almanac = $2 AND status = 'running'
+    RETURNING id
 )
-SELECT r.workflow, r.key FROM runs r WHERE r.id = $1 AND r.almanac = $2
+SELECT r.workflow, r.key, r.status, EXISTS (SELECT 1 FROM finished)::boolean AS ended
+FROM runs r WHERE r.id = $1 AND r.almanac = $2
 `
 
 type FinishRunParams struct {
@@ -233,13 +235,21 @@ type FinishRunParams struct {
 type FinishRunRow struct {
 	Workflow string
 	Key      string
+	Status   string
+	Ended    bool
 }
 
-// Ends a run if it is running. No row means this almanac has no such run.
+// Ends a run if it is running, and says what it was before and whether this ended it. No row
+// means this almanac has no such run.
 func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (FinishRunRow, error) {
 	row := q.db.QueryRow(ctx, finishRun, arg.RunID, arg.Almanac)
 	var i FinishRunRow
-	err := row.Scan(&i.Workflow, &i.Key)
+	err := row.Scan(
+		&i.Workflow,
+		&i.Key,
+		&i.Status,
+		&i.Ended,
+	)
 	return i, err
 }
 

@@ -23,7 +23,8 @@ import (
 )
 
 // Store is the runtime's durable state. Every error is a *diag.Error with the
-// code almanac::store::failed.
+// code almanac::store::failed, and matches ErrUnavailable if trying again may
+// work.
 type Store interface {
 	// Admit marks a delivery seen and queues its work, as one atomic step, so
 	// a failure leaves nothing behind and a redelivery is accepted. A delivery
@@ -44,6 +45,9 @@ type Store interface {
 	// step. Effects are keyed "{runID}:{index}". In live mode they wait for
 	// delivery; in a dry run they are stored as WouldApply and never
 	// delivered. A pending event for the run's key becomes claimable.
+	// Releasing a finished run again changes nothing, so a release whose
+	// answer was lost can be repeated. Releasing a run that Recover ended
+	// records nothing, and its error matches ErrInterrupted.
 	Release(ctx context.Context, runID string, ending Ending, mode effect.Mode) error
 
 	// Undelivered is the effects waiting to be applied, oldest first. It never

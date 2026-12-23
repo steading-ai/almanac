@@ -67,13 +67,20 @@ func sleep(ctx context.Context, d time.Duration) bool {
 
 // Health is whether a daemon is reaching its store. A daemon is unhealthy until it has
 // connected, and while it has lost the store.
-type Health struct{ healthy atomic.Bool }
+type Health struct {
+	healthy atomic.Bool
+	// waiting reports whether work under way is held up by a lost store.
+	waiting atomic.Pointer[func() bool]
+}
 
 // Set records whether the daemon is reaching its store.
 func (h *Health) Set(healthy bool) { h.healthy.Store(healthy) }
 
 // Healthy reports whether the daemon is reaching its store.
-func (h *Health) Healthy() bool { return h.healthy.Load() }
+func (h *Health) Healthy() bool {
+	waiting := h.waiting.Load()
+	return h.healthy.Load() && (waiting == nil || !(*waiting)())
+}
 
 // ServeHTTP answers a health check: 200 while healthy, and 503 otherwise.
 func (h *Health) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
@@ -143,10 +150,15 @@ type Daemon struct {
 // to finish. A run still going after that is abandoned, left running in the store, and requeued
 // by Recover when the almanac next starts.
 //
+// A run that meets a lost store waits for it, and finishes when the store returns.
+//
 // Work runs under a context of its own, so that a stop does not cut it short: a run is
 // abandoned only when Grace runs out.
 func (d *Daemon) Run(ctx context.Context) {
 	d.defaults()
+	d.Runtime.OutlastStore()
+	waiting := d.Runtime.WaitingForStore
+	d.Health.waiting.Store(&waiting)
 	work, abandon := context.WithCancel(context.WithoutCancel(ctx))
 	defer abandon()
 	// following ends only once claiming has stopped, so nothing new starts between a stop and

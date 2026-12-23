@@ -36,10 +36,11 @@ type recording struct {
 type Store struct {
 	mu sync.Mutex
 
-	seen    map[[2]string]bool
-	pending map[slot]*waiting
-	running map[slot]string
-	started []start
+	seen     map[[2]string]bool
+	pending  map[slot]*waiting
+	running  map[slot]string
+	finished map[string]bool
+	started  []start
 	// tripped is when each workflow's budget last tripped, and the overall one's under "".
 	tripped  map[string]time.Time
 	runs     map[string]store.Run
@@ -65,6 +66,7 @@ func New() *Store {
 		seen:     map[[2]string]bool{},
 		pending:  map[slot]*waiting{},
 		running:  map[slot]string{},
+		finished: map[string]bool{},
 		tripped:  map[string]time.Time{},
 		runs:     map[string]store.Run{},
 		subjects: map[workflow.Subject][]string{},
@@ -280,15 +282,18 @@ func (s *Store) Release(_ context.Context, runID string, ending store.Ending, mo
 	if !ok {
 		return diag.Store(fmt.Errorf("no run %q to release", runID))
 	}
-	for at, id := range s.running {
-		if id == runID {
-			delete(s.running, at)
-		}
+	at := slot{run.Workflow, run.Key}
+	switch {
+	case s.finished[runID]:
+		return nil
+	case s.running[at] != runID:
+		return diag.Store(store.ErrInterrupted)
 	}
+	delete(s.running, at)
+	s.finished[runID] = true
 	for _, subject := range ending.Links {
 		s.link(subject, runID)
 	}
-	at := slot{run.Workflow, run.Key}
 	s.ledger[at] = append(s.ledger[at], ending.Traces...)
 	for i, e := range stored {
 		s.outbox = append(s.outbox, store.Entry{

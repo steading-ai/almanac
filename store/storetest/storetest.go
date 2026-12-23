@@ -413,6 +413,34 @@ func Conformance(fresh Fresh) {
 			gomega.Expect(s.runsFor(st, subject)).To(gomega.Equal([]string{interrupted.ID, again.ID}))
 		})
 
+		ginkgo.It("changes nothing when a finished run is released again", func() {
+			st := s.open("again")
+			s.admit(st, "d1", "k", "1")
+			run := s.started(st)
+			ending := store.Ending{
+				Effects: []json.RawMessage{json.RawMessage(`"x"`)},
+				Traces:  []store.Trace{{Kind: effect.KindPush, At: now}},
+			}
+			gomega.Expect(st.Release(s.ctx, run.ID, ending, effect.Live)).To(gomega.Succeed())
+			gomega.Expect(st.Release(s.ctx, run.ID, ending, effect.Live)).To(gomega.Succeed())
+			gomega.Expect(s.undelivered(st)).To(gomega.HaveLen(1))
+			gomega.Expect(st.Traces(s.ctx, w, "k", now.Add(-time.Minute))).To(gomega.HaveLen(1))
+		})
+
+		ginkgo.It("records nothing for a run that was interrupted, whose event runs again", func() {
+			st := s.open("fenced")
+			s.admit(st, "d1", "k", "1")
+			interrupted := s.started(st)
+			gomega.Expect(st.Recover(s.ctx)).To(gomega.Equal(1))
+			again := s.started(st)
+
+			ending := store.Ending{Effects: []json.RawMessage{json.RawMessage(`"x"`)}}
+			gomega.Expect(st.Release(s.ctx, interrupted.ID, ending, effect.Live)).To(gomega.MatchError(store.ErrInterrupted))
+			gomega.Expect(s.undelivered(st)).To(gomega.BeEmpty())
+			s.release(st, again.ID, effect.Live, `"x"`)
+			gomega.Expect(s.undelivered(st)).To(gomega.HaveLen(1))
+		})
+
 		ginkgo.It("keeps a newer pending event over an interrupted run's", func() {
 			st := s.open("newer")
 			s.admit(st, "d1", "k", "1")

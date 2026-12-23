@@ -28,6 +28,7 @@ type runCx struct {
 
 	mu     sync.Mutex
 	counts map[string]int
+	lost   error
 }
 
 func (r *Runtime) newCx(run store.Run, w workflow.Registered) *runCx {
@@ -36,6 +37,24 @@ func (r *Runtime) newCx(run store.Run, w workflow.Registered) *runCx {
 		agents = append(agents, a.Name)
 	}
 	return &runCx{rt: r, run: run, may: w.May(), agents: agents, counts: map[string]int{}}
+}
+
+// persist is Runtime.persist, noting a store that stayed lost: the run must not then end as
+// failed, because nothing is wrong with it.
+func (c *runCx) persist(ctx context.Context, attempt func(context.Context) error) error {
+	err := c.rt.persist(ctx, attempt)
+	if err != nil && unavailable(err) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.lost = err
+	}
+	return err
+}
+
+func (c *runCx) lostStore() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lost
 }
 
 // Record implements workflow.Cx. What it returns is what the store holds, so the first run and
@@ -47,7 +66,13 @@ func (c *runCx) Record(ctx context.Context, name string, read func(context.Conte
 	c.mu.Unlock()
 
 	s := c.rt.store
-	if recorded, ok, err := s.Recorded(ctx, c.run.ID, name, occurrence); err != nil || ok {
+	var recorded json.RawMessage
+	var ok bool
+	err := c.persist(ctx, func(ctx context.Context) (err error) {
+		recorded, ok, err = s.Recorded(ctx, c.run.ID, name, occurrence)
+		return err
+	})
+	if err != nil || ok {
 		return recorded, err
 	}
 	value, err := read(ctx)
@@ -58,7 +83,8 @@ func (c *runCx) Record(ctx context.Context, name string, read func(context.Conte
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	if err := s.Record(ctx, c.run.ID, name, occurrence, value); err != nil {
+	err = c.persist(ctx, func(ctx context.Context) error { return s.Record(ctx, c.run.ID, name, occurrence, value) })
+	if err != nil {
 		return nil, err
 	}
 	return value, nil
@@ -88,7 +114,11 @@ func record[T any](ctx context.Context, c *runCx, name string, read func(context
 func (c *runCx) Attempts(ctx context.Context) (workflow.Attempts, error) {
 	return record(ctx, c, "attempts", func(ctx context.Context) (workflow.Attempts, error) {
 		since := c.rt.clock.Now().Add(-workflow.AttemptWindow)
-		traces, err := c.rt.store.Traces(ctx, c.run.Workflow, c.run.Key, since)
+		var traces []store.Trace
+		err := c.persist(ctx, func(ctx context.Context) (err error) {
+			traces, err = c.rt.store.Traces(ctx, c.run.Workflow, c.run.Key, since)
+			return err
+		})
 		if err != nil {
 			return workflow.Attempts{}, err
 		}

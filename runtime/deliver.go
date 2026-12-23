@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/ivy/almanac/effect"
@@ -33,11 +34,15 @@ func (r *Runtime) Deliver(ctx context.Context) ([]Delivery, error) {
 	report := make([]Delivery, 0, len(entries))
 	for _, entry := range entries {
 		applied := r.apply(ctx, entry)
-		if applied == nil {
-			err = r.store.Delivered(ctx, entry.Key)
-		} else {
-			err = r.store.DeliveryFailed(ctx, entry.Key, applied.Error(), MaxDeliveryAttempts)
+		if errors.Is(applied, store.ErrUnavailable) {
+			return report, applied
 		}
+		err := r.persist(ctx, func(ctx context.Context) error {
+			if applied == nil {
+				return r.store.Delivered(ctx, entry.Key)
+			}
+			return r.store.DeliveryFailed(ctx, entry.Key, applied.Error(), MaxDeliveryAttempts)
+		})
 		if err != nil {
 			return report, err
 		}
@@ -104,15 +109,20 @@ func (r *Runtime) closing(ctx context.Context, entry store.Entry, resolve effect
 		closing.Name, _ = resolve.Item.Name()
 		return closing, nil
 	}
-	run, ok, err := r.store.Run(ctx, entry.RunID)
+	var found bool
+	err := r.persist(ctx, func(ctx context.Context) error {
+		run, ok, err := r.store.Run(ctx, entry.RunID)
+		if found = ok; err != nil || !ok {
+			return err
+		}
+		closing.Keys, err = r.store.Filed(ctx, run.Workflow, key)
+		return err
+	})
 	if err != nil {
 		return effect.Closing{}, fmt.Errorf("%s: %w", entry.Key, err)
 	}
-	if !ok {
+	if !found {
 		return effect.Closing{}, fmt.Errorf("%s: a Resolve of filed work names no run, so there is no workflow to close it for: this is a bug in almanac", entry.Key)
-	}
-	if closing.Keys, err = r.store.Filed(ctx, run.Workflow, key); err != nil {
-		return effect.Closing{}, fmt.Errorf("%s: %w", entry.Key, err)
 	}
 	return closing, nil
 }

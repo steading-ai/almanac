@@ -20,7 +20,6 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
 
-	"github.com/ivy/almanac/diag"
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/store"
 	"github.com/ivy/almanac/store/postgres/internal/queries"
@@ -61,7 +60,7 @@ func New(pool *pgxpool.Pool, almanac string) *Store {
 func Connect(ctx context.Context, url, almanac string) (*Store, error) {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
-		return nil, diag.Store(err)
+		return nil, failed(err)
 	}
 	s := New(pool, almanac)
 	if err := s.Ready(ctx); err != nil {
@@ -83,7 +82,7 @@ func (s *Store) Close() {
 // Ready is nil when the database answers.
 func (s *Store) Ready(ctx context.Context) error {
 	if err := s.pool.Ping(ctx); err != nil {
-		return diag.Store(err)
+		return failed(err)
 	}
 	return nil
 }
@@ -92,7 +91,7 @@ func (s *Store) Ready(ctx context.Context) error {
 // several processes at once.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := migrate(ctx, pool); err != nil {
-		return diag.Store(fmt.Errorf("cannot migrate the store: %w", err))
+		return failed(fmt.Errorf("cannot migrate the store: %w", err))
 	}
 	return nil
 }
@@ -126,7 +125,7 @@ func (s *Store) inTx(ctx context.Context, f func(q *queries.Queries) error) erro
 		return f(s.q.WithTx(tx))
 	})
 	if err != nil {
-		return diag.Store(err)
+		return failed(err)
 	}
 	return nil
 }
@@ -323,12 +322,12 @@ func (s *Store) trip(ctx context.Context, q *queries.Queries, scope string, requ
 func (s *Store) Traces(ctx context.Context, workflow, key string, since time.Time) ([]store.Trace, error) {
 	rows, err := s.q.Traces(ctx, queries.TracesParams{Almanac: s.almanac, Workflow: workflow, Key: key, Since: since})
 	if err != nil {
-		return nil, diag.Store(err)
+		return nil, failed(err)
 	}
 	traces := make([]store.Trace, len(rows))
 	for i, r := range rows {
 		if err := traces[i].Kind.UnmarshalText([]byte(r.Kind)); err != nil {
-			return nil, diag.Store(err)
+			return nil, failed(err)
 		}
 		traces[i].Depth = int(r.Depth)
 		traces[i].At = r.At
@@ -340,15 +339,19 @@ func (s *Store) Traces(ctx context.Context, workflow, key string, since time.Tim
 func (s *Store) Release(ctx context.Context, runID string, ending store.Ending, mode effect.Mode) error {
 	subjects, err := texts(ending.Links)
 	if err != nil {
-		return diag.Store(err)
+		return failed(err)
 	}
 	return s.inTx(ctx, func(q *queries.Queries) error {
 		run, err := q.FinishRun(ctx, queries.FinishRunParams{RunID: runID, Almanac: s.almanac})
-		if errors.Is(err, pgx.ErrNoRows) {
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("no run %q to release", runID)
-		}
-		if err != nil {
+		case err != nil:
 			return err
+		case run.Status == "finished":
+			return nil
+		case !run.Ended:
+			return store.ErrInterrupted
 		}
 		if err := q.Link(ctx, queries.LinkParams{RunID: runID, Subjects: subjects}); err != nil {
 			return err
@@ -391,7 +394,7 @@ func (s *Store) Release(ctx context.Context, runID string, ending store.Ending, 
 func (s *Store) Undelivered(ctx context.Context) ([]store.Entry, error) {
 	rows, err := s.q.Undelivered(ctx, s.almanac)
 	if err != nil {
-		return nil, diag.Store(err)
+		return nil, failed(err)
 	}
 	entries := make([]store.Entry, len(rows))
 	for i, r := range rows {
@@ -406,7 +409,7 @@ func (s *Store) Undelivered(ctx context.Context) ([]store.Entry, error) {
 func (s *Store) Outbox(ctx context.Context, runID string) ([]store.Entry, error) {
 	rows, err := s.q.Outbox(ctx, queries.OutboxParams{Almanac: s.almanac, RunID: runID})
 	if err != nil {
-		return nil, diag.Store(err)
+		return nil, failed(err)
 	}
 	entries := make([]store.Entry, len(rows))
 	for i, r := range rows {
@@ -420,7 +423,7 @@ func (s *Store) Outbox(ctx context.Context, runID string) ([]store.Entry, error)
 func (s *Store) Filed(ctx context.Context, workflow, key string) ([]string, error) {
 	keys, err := s.q.Filed(ctx, queries.FiledParams{Almanac: s.almanac, Workflow: workflow, Key: key})
 	if err != nil {
-		return nil, diag.Store(err)
+		return nil, failed(err)
 	}
 	return keys, nil
 }
@@ -428,7 +431,7 @@ func (s *Store) Filed(ctx context.Context, workflow, key string) ([]string, erro
 func entry(r queries.OutboxRow) (store.Entry, error) {
 	status, err := store.ParseStatus(r.Status)
 	if err != nil {
-		return store.Entry{}, diag.Store(err)
+		return store.Entry{}, failed(err)
 	}
 	return store.Entry{
 		Key:      r.Key,
@@ -442,7 +445,7 @@ func entry(r queries.OutboxRow) (store.Entry, error) {
 // Delivered implements store.Store.
 func (s *Store) Delivered(ctx context.Context, key string) error {
 	if err := s.q.Delivered(ctx, queries.DeliveredParams{Key: key, Almanac: s.almanac}); err != nil {
-		return diag.Store(err)
+		return failed(err)
 	}
 	return nil
 }
@@ -458,7 +461,7 @@ func (s *Store) DeliveryFailed(ctx context.Context, key, reason string, giveUp i
 		Almanac: s.almanac,
 	})
 	if err != nil {
-		return diag.Store(err)
+		return failed(err)
 	}
 	return nil
 }
@@ -506,11 +509,11 @@ func (s *Store) Run(ctx context.Context, runID string) (store.Run, bool, error) 
 		return store.Run{}, false, nil
 	}
 	if err != nil {
-		return store.Run{}, false, diag.Store(err)
+		return store.Run{}, false, failed(err)
 	}
 	origin, err := store.ParseOrigin(r.Origin)
 	if err != nil {
-		return store.Run{}, false, diag.Store(err)
+		return store.Run{}, false, failed(err)
 	}
 	return store.Run{
 		ID:       r.ID,
@@ -526,13 +529,13 @@ func (s *Store) Run(ctx context.Context, runID string) (store.Run, bool, error) 
 func (s *Store) RunsSince(ctx context.Context, since time.Time) ([]store.Run, error) {
 	rows, err := s.q.RunsSince(ctx, queries.RunsSinceParams{Almanac: s.almanac, Since: since})
 	if err != nil {
-		return nil, diag.Store(err)
+		return nil, failed(err)
 	}
 	runs := make([]store.Run, len(rows))
 	for i, r := range rows {
 		origin, err := store.ParseOrigin(r.Origin)
 		if err != nil {
-			return nil, diag.Store(err)
+			return nil, failed(err)
 		}
 		runs[i] = store.Run{ID: r.ID, Workflow: r.Workflow, Key: r.Key, Payload: r.Payload, Origin: origin, Depth: int(r.Depth)}
 	}
@@ -546,7 +549,7 @@ func (s *Store) Recorded(ctx context.Context, runID, name string, occurrence int
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, diag.Store(err)
+		return nil, false, failed(err)
 	}
 	return value, true, nil
 }
@@ -558,7 +561,7 @@ func (s *Store) Record(ctx context.Context, runID, name string, occurrence int, 
 		err = s.q.Record(ctx, queries.RecordParams{RunID: runID, Name: name, Occurrence: int32(occurrence), Value: value})
 	}
 	if err != nil {
-		return diag.Store(err)
+		return failed(err)
 	}
 	return nil
 }
@@ -567,7 +570,7 @@ func (s *Store) Record(ctx context.Context, runID, name string, occurrence int, 
 func (s *Store) RunsFor(ctx context.Context, subject workflow.Subject) ([]string, error) {
 	ids, err := s.q.RunsFor(ctx, queries.RunsForParams{Subject: subject.String(), Almanac: s.almanac})
 	if err != nil {
-		return nil, diag.Store(err)
+		return nil, failed(err)
 	}
 	return ids, nil
 }

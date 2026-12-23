@@ -88,12 +88,15 @@ SELECT @run_id, subject FROM unnest(@subjects::text[]) AS subject
 ON CONFLICT DO NOTHING;
 
 -- name: FinishRun :one
--- Ends a run if it is running. No row means this almanac has no such run.
+-- Ends a run if it is running, and says what it was before and whether this ended it. No row
+-- means this almanac has no such run.
 WITH finished AS (
     UPDATE runs SET status = 'finished', finished_at = now()
     WHERE id = @run_id AND almanac = @almanac AND status = 'running'
+    RETURNING id
 )
-SELECT r.workflow, r.key FROM runs r WHERE r.id = @run_id AND r.almanac = @almanac;
+SELECT r.workflow, r.key, r.status, EXISTS (SELECT 1 FROM finished)::boolean AS ended
+FROM runs r WHERE r.id = @run_id AND r.almanac = @almanac;
 
 -- name: AddEffect :exec
 INSERT INTO outbox (key, almanac, run_id, seq, effect, status)

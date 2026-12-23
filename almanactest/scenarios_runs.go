@@ -300,6 +300,20 @@ func describeRuns(w *world) {
 		})
 	})
 
+	ginkgo.It("a run that loses its store at every step waits, and pays and applies once", func() {
+		w.registry.ChecksFail = true
+		rt := w.runtime(updates, runtime.InMode(effect.Live), runtime.WithStore(&forgetful{Store: w.open(scope)}))
+		w.ingest(rt, pr("d1", "owner/repo"))
+		ran(only(w.drain(rt)))
+		gomega.Expect(w.harness.Calls()).To(gomega.Equal(1))
+
+		gomega.Expect(w.deliver(rt)).To(gomega.HaveLen(2))
+		gomega.Expect(w.deliver(rt)).To(gomega.BeEmpty())
+		gomega.Expect(w.forge.Calls()).To(gomega.HaveLen(1))
+		gomega.Expect(w.tracker.Calls()).To(gomega.HaveLen(1))
+		gomega.Expect(rt.WaitingForStore()).To(gomega.BeFalse())
+	})
+
 	ginkgo.It("a run interrupted by a crash runs again after a restart", func(sc ginkgo.SpecContext) {
 		w.harness.Gated()
 		before := w.runtime(updates)

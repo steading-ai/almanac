@@ -55,6 +55,10 @@ type Runtime struct {
 
 	// stopped is set on shutdown. An in-flight run finishes, and no new one starts.
 	stopped atomic.Bool
+	// outlast is whether a run waits for a lost store as long as it must, and waiting is how
+	// many reads and writes of it are being tried again.
+	outlast atomic.Bool
+	waiting atomic.Int32
 	// scanning is held while scanning, so two scans cannot overlap.
 	scanning sync.Mutex
 	lastScan struct {
