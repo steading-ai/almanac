@@ -66,10 +66,7 @@ var _ = Describe("The PostgreSQL store", Label("db"), func() {
 			}
 			return `"` + b.String() + `"`
 		}
-		documents := []string{strings.Repeat("[", 5000) + strings.Repeat("]", 5000)}
-		for _, n := range numbers {
-			documents = append(documents, n)
-		}
+		documents := append([]string{strings.Repeat("[", 10_000) + strings.Repeat("]", 10_000)}, numbers...)
 		for range 3000 {
 			documents = append(documents, fmt.Sprintf(`{%s: [%s, %s]}`, text(), text(), numbers[random.IntN(6)]))
 		}

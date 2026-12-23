@@ -455,10 +455,11 @@ func (s *Store) Delivered(ctx context.Context, key string) error {
 }
 
 // DeliveryFailed implements store.Store. The reason is kept with the entry;
-// a U+0000 in it, which PostgreSQL's text refuses, becomes U+FFFD.
+// U+0000 and bytes that are not UTF-8, which PostgreSQL's text refuses, become
+// U+FFFD.
 func (s *Store) DeliveryFailed(ctx context.Context, key, reason string, giveUp int) error {
 	err := s.q.DeliveryFailed(ctx, queries.DeliveryFailedParams{
-		Reason:  strings.ReplaceAll(reason, "\x00", "�"),
+		Reason:  strings.ToValidUTF8(strings.ReplaceAll(reason, "\x00", "\uFFFD"), "\uFFFD"),
 		GiveUp:  int32(giveUp),
 		Key:     key,
 		Almanac: s.almanac,

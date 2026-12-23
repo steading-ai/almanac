@@ -54,6 +54,10 @@ func (r *Runtime) admission(ctx context.Context, e Envelope) (store.Admission, e
 	if !identity.Wanted {
 		return store.Drop(store.Ignored), nil
 	}
+	// A payload no store can keep would fail the same way however often it is delivered.
+	if _, err := store.Storable(e.Payload); err != nil {
+		return store.Drop(store.Rejected), nil
+	}
 	depth, err := r.inferredDepth(ctx, w.Name(), identity.Key, e.Depth)
 	if err != nil {
 		return store.Admission{}, err
