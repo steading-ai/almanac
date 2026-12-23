@@ -399,6 +399,7 @@ WHERE p.almanac = $1
   )
 ORDER BY p.lane, p.seq
 LIMIT 1
+FOR UPDATE OF p
 `
 
 type NextClaimableParams struct {
@@ -415,7 +416,9 @@ type NextClaimableRow struct {
 	Depth    int32
 }
 
-// The next event to start: live before scanned, then oldest first.
+// The next event to start: live before scanned, then oldest first. The row stays locked until
+// the claim commits, so an event arriving meanwhile waits, then queues as a new row. Without
+// the lock it would replace this row and be dequeued unread.
 func (q *Queries) NextClaimable(ctx context.Context, arg NextClaimableParams) (NextClaimableRow, error) {
 	row := q.db.QueryRow(ctx, nextClaimable, arg.Almanac, arg.Workflows)
 	var i NextClaimableRow

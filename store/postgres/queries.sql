@@ -53,7 +53,9 @@ ON CONFLICT (almanac, workflow) DO UPDATE SET tripped_at = EXCLUDED.tripped_at
 WHERE tripped.tripped_at <= @since;
 
 -- name: NextClaimable :one
--- The next event to start: live before scanned, then oldest first.
+-- The next event to start: live before scanned, then oldest first. The row stays locked until
+-- the claim commits, so an event arriving meanwhile waits, then queues as a new row. Without
+-- the lock it would replace this row and be dequeued unread.
 SELECT p.workflow, p.key, p.payload, p.subjects, p.origin, p.depth
 FROM pending p
 WHERE p.almanac = @almanac
@@ -69,7 +71,8 @@ WHERE p.almanac = @almanac
       AND r.workflow = p.workflow AND r.key = p.key
   )
 ORDER BY p.lane, p.seq
-LIMIT 1;
+LIMIT 1
+FOR UPDATE OF p;
 
 -- name: StartRun :one
 INSERT INTO runs (almanac, workflow, key, payload, origin, depth, status, started_at)
