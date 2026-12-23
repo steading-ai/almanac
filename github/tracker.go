@@ -24,7 +24,7 @@ const label = "almanac"
 // (R-41).
 //
 // GitHub offers no idempotency key, so each issue and comment carries its key in a marker, and
-// a retry looks for that marker first.
+// nothing is sent, or sent again, without looking for that marker first ([Issues.once]).
 type Issues struct {
 	client *Client
 	person string
@@ -91,21 +91,27 @@ func carries(items []json.RawMessage, key string) bool {
 	return false
 }
 
-func (t *Issues) open(ctx context.Context, key string, target hostile.Slug, title, text string, assignees []string) error {
-	filed, err := t.client.all(ctx, "/repos/"+target.String()+"/issues?state=all&labels="+label)
-	if err != nil {
+// once posts body to path unless an item listed at listed was written under key already.
+func (t *Issues) once(ctx context.Context, key, listed, path string, body any) error {
+	made := func(ctx context.Context) (bool, error) {
+		items, err := t.client.all(ctx, listed)
+		return carries(items, key), err
+	}
+	if found, err := made(ctx); found || err != nil {
 		return err
 	}
-	if carries(filed, key) {
-		return nil
-	}
+	return t.client.create(ctx, path, body, made)
+}
+
+func (t *Issues) open(ctx context.Context, key string, target hostile.Slug, title, text string, assignees []string) error {
 	issue := map[string]any{
 		"title":     title,
 		"body":      text + "\n\n" + marker(key) + "\n",
 		"labels":    []string{label},
 		"assignees": assignees,
 	}
-	return t.client.write(ctx, http.MethodPost, "/repos/"+target.String()+"/issues", issue, nil)
+	path := "/repos/" + target.String() + "/issues"
+	return t.once(ctx, key, path+"?state=all&labels="+label, path, issue)
 }
 
 // askOnPull assigns first, which is safe to repeat, so a retry after a crash between the two
@@ -117,15 +123,8 @@ func (t *Issues) askOnPull(ctx context.Context, key string, question effect.Ques
 			return err
 		}
 	}
-	comments, err := t.client.all(ctx, thread+"/comments")
-	if err != nil {
-		return err
-	}
-	if carries(comments, key) {
-		return nil
-	}
 	text := t.mention() + question.Question + "\n\n" + quoted(question.Body) + "\n\n" + marker(key) + "\n"
-	return t.client.write(ctx, http.MethodPost, thread+"/comments", map[string]string{"body": text}, nil)
+	return t.once(ctx, key, thread+"/comments", thread+"/comments", map[string]string{"body": text})
 }
 
 // issueEntry is what closing an issue reads of it.
@@ -209,15 +208,9 @@ func (t *Issues) close(ctx context.Context, key string, closing effect.Closing, 
 		return fmt.Errorf("an issue in %s came back with no number, so it cannot be closed: this is a bug in almanac or a change in GitHub's API", closing.Target)
 	}
 	thread := fmt.Sprintf("/repos/%s/issues/%d", closing.Target, issue.Number)
-	comments, err := t.client.all(ctx, thread+"/comments")
-	if err != nil {
+	text := "Closing on this evidence:\n\n" + fence.Text(closing.Evidence) + "\n\n" + marker(key) + "\n"
+	if err := t.once(ctx, key, thread+"/comments", thread+"/comments", map[string]string{"body": text}); err != nil {
 		return err
-	}
-	if !carries(comments, key) {
-		text := "Closing on this evidence:\n\n" + fence.Text(closing.Evidence) + "\n\n" + marker(key) + "\n"
-		if err := t.client.write(ctx, http.MethodPost, thread+"/comments", map[string]string{"body": text}, nil); err != nil {
-			return err
-		}
 	}
 	return t.client.write(ctx, http.MethodPatch, thread, map[string]string{"state": "closed", "state_reason": "completed"}, nil)
 }
