@@ -5,6 +5,9 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/actions-lock.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/go.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'jdx/mise-action@v5.6.2'
     '.github/workflows/site.yml':
         - 'actions/checkout@v7.0.1'
         - 'steading-ai/stead.ing@main'
@@ -34,6 +37,11 @@ dependencies:
     'jdx/mise-action@v5.2.7':
         ref: 'v5.2.7'
         commit: 'sha1-b44d12e7d0d8ee7461bb893e1b1993500433185b'
+        owner_id: 216188
+        repo_id: 738284564
+    'jdx/mise-action@v5.6.2':
+        ref: 'v5.6.2'
+        commit: 'sha1-409a78585f16b1cb5a75497118d8054c35839b01'
         owner_id: 216188
         repo_id: 738284564
     'steading-ai/stead.ing@main':

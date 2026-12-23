@@ -1,0 +1,47 @@
+# The Go gate, `make go-check`, on every pull request and every push to main. Its suites run as
+# separate jobs because each builds its specs in the checkout, so two cannot share one.
+name: go
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: lint and unit
+            targets: check-public go-lint go-test
+          - name: database
+            targets: go-test-db
+          - name: sandbox and end to end
+            targets: go-test-sandbox go-test-e2e
+            claude: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Only the Go tools: the rest of mise.toml is the Rust implementation's.
+      - uses: jdx/mise-action@v5.6.2
+        with:
+          install_args: go golangci-lint ginkgo sqlc
+      # mise.toml points DOCKER_HOST at rootless Podman's socket, which the runner leaves off.
+      - run: systemctl --user start podman.socket
+      # The specs drive the real CLI against a stub model, so it needs no credential.
+      - if: matrix.claude
+        run: npm install --global @anthropic-ai/claude-code@2.1.357
+      - run: make ${{ matrix.targets }}
