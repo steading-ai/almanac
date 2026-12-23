@@ -153,6 +153,21 @@ func describeAdmission(w *world) {
 			gomega.Expect(w.tracker.Filed()).To(gomega.HaveLen(1), "a person is asked once")
 		})
 
+		ginkgo.It("a crash as a run ends does not buy another attempt", func() {
+			rt := live()
+			ciGoesRed(rt)
+			_, err := w.runtime([]workflow.Registered{repairPerRepo}, runtime.InMode(effect.Live),
+				runtime.WithStore(&dying{Store: w.open(scope), onRelease: true})).Drain(w.ctx)
+			gomega.Expect(err).To(gomega.MatchError(errDied))
+
+			rt = live()
+			gomega.Expect(w.deliver(rt)).To(gomega.HaveLen(1), "the push was recorded, and lands after the restart")
+			for range 8 {
+				turn(rt)
+			}
+			gomega.Expect(w.forge.Pushes()).To(gomega.HaveLen(attemptCap), "the push before the crash counts")
+		})
+
 		ginkgo.It("CI after a push inherits depth though another actor sent it", func() {
 			rt := live()
 			stopped := 0
@@ -222,6 +237,25 @@ func describeLimits(w *world) {
 		refilled := w.drain(rt)
 		gomega.Expect(w.harness.Calls()).To(gomega.Equal(10), "the window opened")
 		gomega.Expect(tripped(refilled)).To(gomega.HaveLen(1), "a new window may alert again")
+	})
+
+	ginkgo.It("a crash as a budget trips still asks", func() {
+		set := w.providers().AlertTo(hostile.MustParseSlug("owner/ops"))
+		capped := config.DefaultLimits()
+		capped.RunsPerHour = config.CapAt(1)
+		rt := func(st store.Store) *runtime.Runtime {
+			return w.runtimeWith(set, updates, runtime.InMode(effect.Live), runtime.Tightened(capped), runtime.WithStore(st))
+		}
+		before := rt(&dying{Store: w.open(scope), onTrip: true})
+		w.ingest(before, pr("d1", "owner/one"))
+		w.ingest(before, pr("d2", "owner/two"))
+		_, err := before.Drain(w.ctx)
+		gomega.Expect(err).To(gomega.MatchError(errDied))
+
+		after := rt(w.open(scope))
+		w.drain(after)
+		w.deliver(after)
+		gomega.Expect(w.tracker.Filed()).To(gomega.ConsistOf(gomega.HaveField("Target", "owner/ops")))
 	})
 
 	ginkgo.It("an overall budget holds every workflow", func() {
