@@ -41,6 +41,61 @@ var _ = Describe("The checker", func() {
 		Expect(check.Check(renovate.Vocabulary, reviewed())).To(Succeed())
 	})
 
+	Describe("on a Resolve", func() {
+		resolve := func(w model.Workflow) *model.ResolveEffect { return step(w, "d").Decide[0].Then[0].Resolve }
+
+		It("accepts an entry the tracker names, and work filed under a key", func() {
+			Expect(check.Check(renovate.Vocabulary, closesNamed())).To(Succeed())
+			Expect(check.Check(renovate.Vocabulary, closesFiled())).To(Succeed())
+		})
+
+		It("refuses one that closes neither, or both", func() {
+			codes, message := refused(closesNothing())
+			Expect(codes).To(Equal([]diag.Code{diag.ModelDeclaration}))
+			Expect(message).To(ContainSubstring("either an entry the tracker names or what the workflow filed under a key"))
+
+			both := closesFiled()
+			resolve(both).Named = "event.branch"
+			codes, _ = refused(both)
+			Expect(codes).To(Equal([]diag.Code{diag.ModelDeclaration}))
+		})
+
+		It("refuses a key made of something that is not one", func() {
+			codes, message := refused(closesUnderPull())
+			Expect(codes).To(Equal([]diag.Code{diag.ModelWrongType}))
+			Expect(message).To(ContainSubstring("the key a Resolve closes filed work under"))
+		})
+
+		It("refuses hostile text as the key, the entry, the target and the evidence", func() {
+			key := closesFiled()
+			resolve(key).Filed = []model.Ref{"pull.text"}
+			codes, _ := refused(key)
+			Expect(codes).To(Equal([]diag.Code{diag.ModelHostileFact}))
+
+			named := closesNamed()
+			resolve(named).Named = "pull.text"
+			codes, _ = refused(named)
+			Expect(codes).To(Equal([]diag.Code{diag.ModelHostileFact}))
+
+			target := closesFiled()
+			resolve(target).Target = "pull.text"
+			codes, _ = refused(target)
+			Expect(codes).To(Equal([]diag.Code{diag.ModelHostileFact}))
+
+			evidence := closesFiled()
+			resolve(evidence).Evidence.Values = []model.Ref{"pull.text"}
+			codes, _ = refused(evidence)
+			Expect(codes).To(Equal([]diag.Code{diag.ModelTitleNotClean}))
+		})
+
+		It("refuses one the workflow does not say it may do", func() {
+			w := closesFiled()
+			w.May = w.May[:len(w.May)-1]
+			codes, _ := refused(w)
+			Expect(codes).To(Equal([]diag.Code{diag.ModelEffectNotAllowed}))
+		})
+	})
+
 	It("names every problem in a model, not only the first", func() {
 		w := whole()
 		w.Limits.RunsPerHour = 0

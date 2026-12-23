@@ -124,3 +124,21 @@ var sharesAnAgentsName = probe(
 	Read("watch", "Watch", Hostile[reading]("watched"), watcher),
 	Decide("done", "Done", Otherwise("end", "Nothing more", Await("nothing"))),
 )
+
+// filesThenResolves files work about a repository, and closes it once an event says to stop.
+var filesThenResolves = Define("files_then_resolves",
+	Intent("File work, and close it once it is done."),
+	On(probeHappened),
+	Key(happenedRepo),
+	Subjects(RepoSubject(happenedRepo)),
+	May(Files, Resolves),
+	Limits(PerHour(10)),
+	Decide("done", "Is it done?",
+		Rule("stopped", "Done, so close the work", happened.Is(stops),
+			Resolve(happenedRepo, Filed(happenedRepo), Title("%s has stopped"), happenedRepo)),
+		Otherwise("going", "Not done, so file the work", File(happenedRepo, Title("Stop this")))),
+)
+
+// resolvesNamed closes the entry the event's repository names.
+var resolvesNamed = probe(May(Resolves),
+	Decide("done", "Done", Otherwise("end", "Close it", Resolve(happenedRepo, Named(happenedRepo), Title("Done")))))

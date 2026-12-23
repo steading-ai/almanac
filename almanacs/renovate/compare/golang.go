@@ -66,6 +66,8 @@ const (
 	kindWait = "wait"
 	// kindFile is an issue filed.
 	kindFile = "file"
+	// kindClose is tracker work closed.
+	kindClose = "close"
 	// kindStatus is a status other than almanac/trust.
 	kindStatus = "status"
 )
@@ -162,6 +164,8 @@ func actionOf(entry store.Entry) (Action, error) {
 		return Action{Kind: kindWait, Detail: planned.Await.Until}, nil
 	case planned.File != nil:
 		return Action{Kind: kindFile, Detail: planned.File.Title}, nil
+	case planned.Resolve != nil:
+		return Action{Kind: kindClose, Detail: planned.Resolve.Evidence}, nil
 	}
 	return Action{}, errors.New("it holds no effect")
 }

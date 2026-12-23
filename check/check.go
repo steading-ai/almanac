@@ -112,7 +112,7 @@ func (c *checker) declarations() {
 		c.refuse(diag.BadDeclaration(at, "its attempts limit cannot be negative"))
 	}
 	for i, kind := range w.May {
-		if slices.Contains(w.May[:i], kind) || kind < effect.KindAttest || kind > effect.KindPush {
+		if slices.Contains(w.May[:i], kind) || !slices.Contains(effect.Kinds(), kind) {
 			c.refuse(diag.BadDeclaration(at, fmt.Sprintf("may lists %s twice, or a kind that is not an effect", kind)))
 		}
 	}
@@ -135,14 +135,19 @@ func (c *checker) declarations() {
 	}
 	before := at + ", before a run"
 	for _, ref := range w.Key {
-		if t, ok := c.typeOf(before, ref, "a key"); ok && !keyable(t) {
-			c.mismatch(before, ref, "a key", "slug, sha, number or bool", false, t)
-		}
+		c.keyed(before, ref, "a key")
 	}
 	if w.When != nil {
 		c.cond(before+", in when", *w.When)
 	}
 	c.subjects(before+", in subjects", w.Subjects)
+}
+
+// keyed checks that ref can be part of a key.
+func (c *checker) keyed(at string, ref model.Ref, use string) {
+	if t, ok := c.typeOf(at, ref, use); ok && !keyable(t) {
+		c.mismatch(at, ref, use, "slug, sha, number or bool", false, t)
+	}
 }
 
 // subjects checks subjects, each a repository or a package in one, made of slugs.
@@ -465,7 +470,7 @@ func (c *checker) args(at string, entry *vocab.Entry, refs []model.Ref) {
 func (c *checker) effect(at string, e model.Effect) {
 	kind := e.Kind()
 	if set(e) != 1 {
-		c.refuse(diag.BadDeclaration(at, "an effect is exactly one of Attest, Await, File, Ask and Push"))
+		c.refuse(diag.BadDeclaration(at, "an effect is exactly one of Attest, Await, File, Ask, Push and Resolve"))
 		return
 	}
 	if !slices.Contains(c.w.May, kind) {
@@ -490,12 +495,14 @@ func (c *checker) effect(at string, e model.Effect) {
 		c.ask(at, *e.Ask)
 	case e.Push != nil:
 		c.push(at, *e.Push)
+	case e.Resolve != nil:
+		c.resolve(at, *e.Resolve)
 	}
 }
 
 func set(e model.Effect) int {
 	n := 0
-	for _, isSet := range []bool{e.Attest != nil, e.Await != nil, e.File != nil, e.Ask != nil, e.Push != nil} {
+	for _, isSet := range []bool{e.Attest != nil, e.Await != nil, e.File != nil, e.Ask != nil, e.Push != nil, e.Resolve != nil} {
 		if isSet {
 			n++
 		}
@@ -531,6 +538,20 @@ func (c *checker) push(at string, p model.PushEffect) {
 	c.expect(at, p.Repo, "the repository of a Push", slugType)
 	c.expect(at, p.Pull, "the pull request of a Push", pullType)
 	c.expect(at, p.Branch, "the branch of a Push", slugType)
+}
+
+func (c *checker) resolve(at string, r model.ResolveEffect) {
+	c.expect(at, r.Target, "where a Resolve closes work", slugType)
+	if (r.Named == "") == (len(r.Filed) == 0) {
+		c.refuse(diag.BadDeclaration(at, "a Resolve closes either an entry the tracker names or what the workflow filed under a key"))
+	}
+	if r.Named != "" {
+		c.expect(at, r.Named, "the entry a Resolve closes", slugType)
+	}
+	for _, ref := range r.Filed {
+		c.keyed(at, ref, "the key a Resolve closes filed work under")
+	}
+	c.title(at, r.Evidence)
 }
 
 func (c *checker) title(at string, t model.Title) {

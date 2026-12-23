@@ -31,12 +31,12 @@ func checked() patch.Checked {
 
 var _ = Describe("Effects", func() {
 	Describe("the closed set", func() {
-		It("has five kinds, and no merge among them (effect_has_no_merge)", func() {
+		It("has six kinds, and no merge among them (effect_has_no_merge)", func() {
 			var names []string
 			for _, kind := range effect.Kinds() {
 				names = append(names, kind.String())
 			}
-			Expect(names).To(Equal([]string{"Attest", "Await", "File", "Ask", "Push"}))
+			Expect(names).To(Equal([]string{"Attest", "Await", "File", "Ask", "Push", "Resolve"}))
 
 			var kind effect.Kind
 			Expect(kind.UnmarshalText([]byte("Merge"))).To(HaveOccurred())
@@ -51,7 +51,7 @@ var _ = Describe("Effects", func() {
 			Expect(sealed).To(BeTrue())
 		})
 
-		It("is exactly the five types in package effect", func() {
+		It("is exactly the six types in package effect", func() {
 			pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedTypes}, "github.com/ivy/almanac/effect")
 			Expect(err).NotTo(HaveOccurred())
 			Expect(pkgs[0].Errors).To(BeEmpty())
@@ -64,7 +64,7 @@ var _ = Describe("Effects", func() {
 					implementations = append(implementations, name)
 				}
 			}
-			Expect(implementations).To(ConsistOf("Attest", "Await", "File", "Ask", "Push"))
+			Expect(implementations).To(ConsistOf("Attest", "Await", "File", "Ask", "Push", "Resolve"))
 		})
 	})
 
@@ -109,6 +109,8 @@ var _ = Describe("Effects", func() {
 				effect.File{Title: hostile.Titlef("Repairs did not fix %s", repo), Target: repo, Body: hostile.New("log")},
 				effect.Ask{Question: hostile.Titlef("Merge %s?", repo), Target: repo, Body: hostile.New("")},
 				effect.Push{Repo: repo, Pull: 1, Branch: branch, Message: "m", Patch: checked()},
+				effect.Resolve{Target: repo, Item: effect.Named(hostile.MustParseSlug("7")), Evidence: hostile.Titlef("%s is merged", repo)},
+				effect.Resolve{Target: repo, Item: effect.Filed("octo-org/hello:7"), Evidence: hostile.Titlef("%s is merged", repo)},
 			}
 			for _, e := range effects {
 				planned, err := effect.Plan(e)
@@ -124,6 +126,26 @@ var _ = Describe("Effects", func() {
 			}
 		})
 
+		DescribeTable("stores a resolve as the Rust almanac does",
+			func(item effect.Item, stored string) {
+				planned, err := effect.Plan(effect.Resolve{Target: repo, Item: item, Evidence: hostile.Titlef("done")})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(json.Marshal(planned)).To(MatchJSON(`{"Resolve": {"target": "octo-org/hello", "item": ` + stored + `, "evidence": "done"}}`))
+			},
+			Entry("named by the tracker", effect.Named(hostile.MustParseSlug("7")), `{"Named": "7"}`),
+			Entry("filed under a key", effect.Filed("k"), `{"Filed": {"key": "k"}}`),
+		)
+
+		DescribeTable("refuses a stored item that does not name exactly one entry",
+			func(stored string) {
+				var item effect.Item
+				Expect(json.Unmarshal([]byte(stored), &item)).NotTo(Succeed())
+			},
+			Entry("none", `{}`),
+			Entry("two", `{"Named": "7", "Filed": {"key": "k"}}`),
+			Entry("an empty key", `{"Filed": {"key": ""}}`),
+		)
+
 		It("refuses a push whose patch no policy checked", func() {
 			_, err := effect.Plan(effect.Push{Repo: repo, Pull: 1, Branch: branch, Message: "m"})
 
@@ -138,6 +160,8 @@ var _ = Describe("Effects", func() {
 			Entry("an attest with no state", effect.Attest{Context: "almanac/trust", Repo: repo, Sha: head}),
 			Entry("an attest with no context", effect.Attest{State: effect.Success, Repo: repo, Sha: head}),
 			Entry("an await on nothing", effect.Await{}),
+			Entry("a resolve of nothing", effect.Resolve{Target: repo, Evidence: hostile.Titlef("done")}),
+			Entry("a resolve with no evidence", effect.Resolve{Target: repo, Item: effect.Filed("k")}),
 			Entry("a file with no title", effect.File{Target: repo}),
 			Entry("an ask with no question", effect.Ask{Target: repo}),
 			Entry("a push with no message", effect.Push{Repo: repo, Branch: branch, Patch: checked()}),

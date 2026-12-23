@@ -145,7 +145,7 @@ var _ = seal.Open
 		Entry("ok_fixer_with_cooled",
 			`var p agent.Prompt; var proof cooled.Cooled; _, _ = agent.NewFixer("fixer", p).Repair(agent.Vars{}, nil, proof)`),
 		Entry("effect_is_closed",
-			`var e effect.Effect = effect.Await{}; switch e.(type) { case effect.Attest, effect.Await, effect.File, effect.Ask, effect.Push: }`),
+			`var e effect.Effect = effect.Await{}; switch e.(type) { case effect.Attest, effect.Await, effect.File, effect.Ask, effect.Push, effect.Resolve: }`),
 		Entry("ok_workflow_macro",
 			`_ = Define("w", Intent("x"), On(renovate.BuildChanged), Key(Field[hostile.Slug](EventOf(renovate.BuildChanged), "repo")), May(Attests), Limits(PerHour(1)), Decide("d", "D", Otherwise("o", "O")))`),
 	)

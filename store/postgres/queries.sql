@@ -112,6 +112,13 @@ SELECT key, run_id, effect, status, attempts FROM outbox
 WHERE almanac = @almanac AND run_id = @run_id::text
 ORDER BY seq;
 
+-- name: Filed :many
+-- The keys of the File effects applied for a workflow's key, oldest first.
+SELECT o.key FROM outbox o JOIN runs r ON r.id = o.run_id
+WHERE o.almanac = @almanac AND r.workflow = @workflow AND r.key = @key
+  AND o.status = 'applied' AND o.effect -> 'File' IS NOT NULL
+ORDER BY o.created_at, o.run_id, o.seq;
+
 -- name: Delivered :exec
 UPDATE outbox SET status = 'applied', applied_at = now()
 WHERE key = @key AND almanac = @almanac;

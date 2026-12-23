@@ -497,6 +497,27 @@ func Conformance(fresh Fresh) {
 			gomega.Expect(recorded[1].Status).To(gomega.Equal(store.Pending))
 		})
 
+		ginkgo.It("finds work filed for a workflow's key, once it is applied, oldest first", func() {
+			st := s.open("filed")
+			const file, ask = `{"File": {"title": "t"}}`, `{"Ask": {"question": "q"}}`
+			ran := func(delivery, key string, delivered bool) string {
+				s.admit(st, delivery, key, "1")
+				run := s.started(st)
+				s.release(st, run.ID, effect.Live, file, ask)
+				if delivered {
+					gomega.Expect(st.Delivered(s.ctx, run.ID+":0")).To(gomega.Succeed())
+					gomega.Expect(st.Delivered(s.ctx, run.ID+":1")).To(gomega.Succeed())
+				}
+				return run.ID + ":0"
+			}
+			first, _, second := ran("d1", "k", true), ran("d2", "another", true), ran("d3", "k", true)
+			ran("d4", "k", false)
+
+			gomega.Expect(st.Filed(s.ctx, w, "k")).To(gomega.Equal([]string{first, second}), "File effects only, and only those applied")
+			gomega.Expect(st.Filed(s.ctx, other, "k")).To(gomega.BeEmpty(), "another workflow's work is not found")
+			gomega.Expect(s.open("elsewhere").Filed(s.ctx, w, "k")).To(gomega.BeEmpty(), "nor another almanac's")
+		})
+
 		ginkgo.It("stores a dry run's effects as would-apply, and never returns them as undelivered", func() {
 			st := s.open("dry")
 			s.admit(st, "d1", "k", "1")

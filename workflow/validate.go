@@ -11,7 +11,7 @@ import (
 
 // Validate checks, when a binary starts, that set provides everything the workflows declared
 // they need (R-40): each requirement, a harness for each agent, and in live mode a Forge for a
-// workflow that may Attest or Push and a Tracker for one that may File or Ask. It names every
+// workflow that may Attest or Push and a Tracker for one that may File, Ask or Resolve. It names every
 // gap at once.
 func Validate(workflows []Registered, set *providers.Set, mode effect.Mode) error {
 	var missing []string
@@ -44,8 +44,8 @@ func missingForEffects(w Registered, set *providers.Set) []string {
 	if may(effect.KindAttest, effect.KindPush) && !set.Has(providers.Require[effect.Forge]()) {
 		missing = append(missing, fmt.Sprintf("%s may Attest or Push but no Forge is provided", w.Name()))
 	}
-	if may(effect.KindFile, effect.KindAsk) && !set.Has(providers.Require[effect.Tracker]()) {
-		missing = append(missing, fmt.Sprintf("%s may File or Ask but no Tracker is provided", w.Name()))
+	if may(effect.KindFile, effect.KindAsk, effect.KindResolve) && !set.Has(providers.Require[effect.Tracker]()) {
+		missing = append(missing, fmt.Sprintf("%s may File, Ask or Resolve but no Tracker is provided", w.Name()))
 	}
 	return missing
 }

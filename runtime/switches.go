@@ -80,6 +80,10 @@ func (refusedTracker) Ask(context.Context, string, effect.Question) error {
 	return diag.ReadOnly("asking a person")
 }
 
+func (refusedTracker) Resolve(context.Context, string, effect.Closing) error {
+	return diag.ReadOnly("closing tracker work")
+}
+
 type refusedSweep struct{}
 
 func (refusedSweep) Sweep(context.Context) (int, error) {

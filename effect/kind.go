@@ -2,7 +2,7 @@ package effect
 
 import "errors"
 
-// Kind is one of the five effects. A workflow declares which it may produce, and the runtime
+// Kind is one of the six effects. A workflow declares which it may produce, and the runtime
 // denies any other.
 type Kind int
 
@@ -12,12 +12,13 @@ const (
 	KindFile
 	KindAsk
 	KindPush
+	KindResolve
 )
 
-var kindNames = map[Kind]string{KindAttest: "Attest", KindAwait: "Await", KindFile: "File", KindAsk: "Ask", KindPush: "Push"}
+var kindNames = map[Kind]string{KindAttest: "Attest", KindAwait: "Await", KindFile: "File", KindAsk: "Ask", KindPush: "Push", KindResolve: "Resolve"}
 
 // Kinds is every kind of effect, in order.
-func Kinds() []Kind { return []Kind{KindAttest, KindAwait, KindFile, KindAsk, KindPush} }
+func Kinds() []Kind { return []Kind{KindAttest, KindAwait, KindFile, KindAsk, KindPush, KindResolve} }
 
 func (k Kind) String() string { return nameOf(kindNames, k, "invalid kind") }
 

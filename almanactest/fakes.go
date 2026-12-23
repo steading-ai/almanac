@@ -219,9 +219,16 @@ type Filed struct {
 
 // FakeTracker keeps filed work and questions, and applies a key only once.
 type FakeTracker struct {
-	mu    sync.Mutex
-	calls []string
-	filed []Filed
+	mu       sync.Mutex
+	calls    []string
+	filed    []Filed
+	resolved []Resolved
+}
+
+// Resolved is one close a tracker was asked for.
+type Resolved struct {
+	Key     string
+	Closing effect.Closing
 }
 
 // File implements effect.Tracker.
@@ -233,6 +240,17 @@ func (t *FakeTracker) File(_ context.Context, key string, issue effect.Issue) er
 // Ask implements effect.Tracker.
 func (t *FakeTracker) Ask(_ context.Context, key string, question effect.Question) error {
 	t.keep(Filed{Key: key, Target: question.Target.String(), Title: question.Question})
+	return nil
+}
+
+// Resolve implements effect.Tracker.
+func (t *FakeTracker) Resolve(_ context.Context, key string, closing effect.Closing) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.calls = append(t.calls, key)
+	if !slices.ContainsFunc(t.resolved, func(r Resolved) bool { return r.Key == key }) {
+		t.resolved = append(t.resolved, Resolved{Key: key, Closing: closing})
+	}
 	return nil
 }
 
@@ -257,6 +275,13 @@ func (t *FakeTracker) Filed() []Filed {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return slices.Clone(t.filed)
+}
+
+// Resolved is what the tracker was asked to close, in order.
+func (t *FakeTracker) Resolved() []Resolved {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.Clone(t.resolved)
 }
 
 // FakeSweep counts sweeps, and fails them when told to.

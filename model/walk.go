@@ -113,6 +113,12 @@ func (e Effect) Refs() []Ref {
 		return append(refs, e.Ask.Title.refs(e.Ask.Body)...)
 	case e.Push != nil:
 		return []Ref{e.Push.Checked, e.Push.Repo, e.Push.Pull, e.Push.Branch}
+	case e.Resolve != nil:
+		refs := []Ref{e.Resolve.Target}
+		if e.Resolve.Named != "" {
+			refs = append(refs, e.Resolve.Named)
+		}
+		return append(append(refs, e.Resolve.Filed...), e.Resolve.Evidence.refs(nil)...)
 	}
 	return nil
 }

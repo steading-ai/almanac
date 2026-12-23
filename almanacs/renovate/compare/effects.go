@@ -335,6 +335,8 @@ func goSentence(a Action) string {
 		return "would wait for " + a.Detail
 	case kindFile:
 		return "would file an issue: " + a.Detail
+	case kindClose:
+		return "would close tracker work: " + a.Detail
 	}
 	return "would set " + a.Detail + on
 }

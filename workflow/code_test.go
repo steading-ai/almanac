@@ -152,7 +152,7 @@ var _ = Describe("Validate", func() {
 			ContainSubstring("build_failures needs a provider for effect.Sweep"),
 			ContainSubstring("build_failures needs a harness for agent repairer"),
 			ContainSubstring("build_failures may Attest or Push but no Forge is provided"),
-			ContainSubstring("build_failures may File or Ask but no Tracker is provided"),
+			ContainSubstring("build_failures may File, Ask or Resolve but no Tracker is provided"),
 		))
 	})
 

@@ -424,6 +424,14 @@ func (s *Store) Outbox(ctx context.Context, runID string) ([]store.Entry, error)
 	return entries, nil
 }
 
+func (s *Store) Filed(ctx context.Context, workflow, key string) ([]string, error) {
+	keys, err := s.q.Filed(ctx, queries.FiledParams{Almanac: s.almanac, Workflow: workflow, Key: key})
+	if err != nil {
+		return nil, diag.Store(err)
+	}
+	return keys, nil
+}
+
 func entry(r queries.OutboxRow) (store.Entry, error) {
 	status, err := store.ParseStatus(r.Status)
 	if err != nil {

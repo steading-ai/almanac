@@ -376,6 +376,14 @@ func (n namer) effect(e model.Effect) Effect {
 			out.Text += fmt.Sprintf(", holding %s pending on the new commit", p.Hold)
 		}
 		out.Brief = "push the patch"
+	case e.Resolve != nil:
+		r := e.Resolve
+		what := string(r.Named)
+		if r.Named == "" {
+			what = "what this workflow filed under " + refs(r.Filed)
+		}
+		out.Text = fmt.Sprintf("close %s in %s, on the evidence “%s”", what, r.Target, title(r.Evidence))
+		out.Brief = "close tracker work"
 	}
 	return out
 }

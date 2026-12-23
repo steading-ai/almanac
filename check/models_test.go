@@ -179,3 +179,13 @@ type Count struct {
 func readNothing(context.Context, workflow.Lookup, renovate.BuildEvent) (renovate.Pull, error) {
 	return renovate.Pull{}, nil
 }
+
+// closes is a workflow that resolves item once it has read the pull request.
+func closes(item Item) model.Workflow {
+	return repairs(readPull, May(Resolves), Decide("d", "D", Otherwise("o", "O", Resolve(repo, item, Title("Pull request %d is merged"), number))))
+}
+
+func closesFiled() model.Workflow     { return closes(Filed(repo, number)) }
+func closesNamed() model.Workflow     { return closes(Named(branch)) }
+func closesNothing() model.Workflow   { return closes(Item{}) }
+func closesUnderPull() model.Workflow { return closes(Filed(pull)) }

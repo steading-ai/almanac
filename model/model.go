@@ -248,11 +248,12 @@ type Cond struct {
 // Effect is a template for one effect, filled from facts when a rule matches. Exactly one
 // field is set, named for its kind as effects are stored.
 type Effect struct {
-	Attest *AttestEffect `json:"Attest,omitempty"`
-	Await  *AwaitEffect  `json:"Await,omitempty"`
-	File   *FileEffect   `json:"File,omitempty"`
-	Ask    *AskEffect    `json:"Ask,omitempty"`
-	Push   *PushEffect   `json:"Push,omitempty"`
+	Attest  *AttestEffect  `json:"Attest,omitempty"`
+	Await   *AwaitEffect   `json:"Await,omitempty"`
+	File    *FileEffect    `json:"File,omitempty"`
+	Ask     *AskEffect     `json:"Ask,omitempty"`
+	Push    *PushEffect    `json:"Push,omitempty"`
+	Resolve *ResolveEffect `json:"Resolve,omitempty"`
 }
 
 // Kind is the kind of effect e makes, or zero if it holds none.
@@ -268,6 +269,8 @@ func (e Effect) Kind() effect.Kind {
 		return effect.KindAsk
 	case e.Push != nil:
 		return effect.KindPush
+	case e.Resolve != nil:
+		return effect.KindResolve
 	}
 	return 0
 }
@@ -315,6 +318,18 @@ type PushEffect struct {
 	Message string `json:"message"`
 	// Hold is a status set pending on the new commit before the branch moves, or empty.
 	Hold string `json:"hold,omitempty"`
+}
+
+// ResolveEffect closes work in the tracker for Target, with Evidence attached. Exactly one of
+// Named and Filed is set.
+type ResolveEffect struct {
+	Target Ref `json:"target"`
+	// Named is the tracker's own name for the entry, such as an issue's number.
+	Named Ref `json:"named,omitempty"`
+	// Filed are the values that, joined with ":", are the key of the runs of this workflow whose
+	// filed work is closed.
+	Filed    []Ref `json:"filed,omitempty"`
+	Evidence Title `json:"evidence"`
 }
 
 // Title is a title made from a literal format and clean facts.

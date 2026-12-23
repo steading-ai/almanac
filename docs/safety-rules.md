@@ -83,7 +83,7 @@ The Rust almanac proves its safety rules with compile-fail cases in [`crates/fai
 
 | Case | Becomes | Proved by | Note |
 |---|---|---|---|
-| `effect_is_closed` | type error | [`dsl/safety_test.go`](../dsl/safety_test.go) | A type switch over the five effects compiles, and an effect declared outside package effect does not. |
+| `effect_is_closed` | type error | [`dsl/safety_test.go`](../dsl/safety_test.go) | A type switch over the six effects compiles, and an effect declared outside package effect does not. |
 | `hole_narrow_reads_by_index` | still a hole | [`holes.go`](../tools/hostilevet/taint/testdata/holes/holes.go), [`narrowing.go`](../tools/hostilevet/taint/testdata/narrowing/narrowing.go) | A narrowing function told where to look reads the text a bit at a time. |
 | `hole_private_seal` | closed | [`dsl/safety_test.go`](../dsl/safety_test.go) | The seal is `hostile/internal/seal`, which Go refuses to import from outside `hostile`. |
 | `hole_serialize_to_text` | still a hole | [`holes.go`](../tools/hostilevet/taint/testdata/holes/holes.go) | `json.Marshal` of a hostile value is text holding the value. |

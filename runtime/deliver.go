@@ -7,6 +7,7 @@ import (
 
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/providers"
+	"github.com/ivy/almanac/store"
 )
 
 // Delivery is what one attempt to apply an effect did.
@@ -31,7 +32,7 @@ func (r *Runtime) Deliver(ctx context.Context) ([]Delivery, error) {
 	}
 	report := make([]Delivery, 0, len(entries))
 	for _, entry := range entries {
-		applied := r.apply(ctx, entry.Key, entry.Effect)
+		applied := r.apply(ctx, entry)
 		if applied == nil {
 			err = r.store.Delivered(ctx, entry.Key)
 		} else {
@@ -47,9 +48,10 @@ func (r *Runtime) Deliver(ctx context.Context) ([]Delivery, error) {
 
 // apply hands one stored effect to its provider. An effect that cannot be read fails only its
 // own delivery.
-func (r *Runtime) apply(ctx context.Context, key string, stored json.RawMessage) error {
+func (r *Runtime) apply(ctx context.Context, entry store.Entry) error {
+	key := entry.Key
 	var planned effect.Planned
-	if err := json.Unmarshal(stored, &planned); err != nil {
+	if err := json.Unmarshal(entry.Effect, &planned); err != nil {
 		return fmt.Errorf("%s: the stored effect cannot be read, so it is not applied: %w", key, err)
 	}
 	switch {
@@ -79,8 +81,40 @@ func (r *Runtime) apply(ctx context.Context, key string, stored json.RawMessage)
 			return err
 		}
 		return tracker.Ask(ctx, key, *planned.Ask)
+	case planned.Resolve != nil:
+		tracker, err := provided[effect.Tracker](r.providers, "Tracker")
+		if err != nil {
+			return err
+		}
+		closing, err := r.closing(ctx, entry, *planned.Resolve)
+		if err != nil {
+			return err
+		}
+		return tracker.Resolve(ctx, key, closing)
 	}
 	return fmt.Errorf("%s: the stored effect holds no effect", key)
+}
+
+// closing is what entry's Resolve closes, as a tracker receives it. Filed work is looked up as
+// the workflow behind entry filed it, so a workflow reaches only its own.
+func (r *Runtime) closing(ctx context.Context, entry store.Entry, resolve effect.Resolution) (effect.Closing, error) {
+	closing := effect.Closing{Target: resolve.Target, Evidence: resolve.Evidence}
+	key, filed := resolve.Item.FiledUnder()
+	if !filed {
+		closing.Name, _ = resolve.Item.Name()
+		return closing, nil
+	}
+	run, ok, err := r.store.Run(ctx, entry.RunID)
+	if err != nil {
+		return effect.Closing{}, fmt.Errorf("%s: %w", entry.Key, err)
+	}
+	if !ok {
+		return effect.Closing{}, fmt.Errorf("%s: a Resolve of filed work names no run, so there is no workflow to close it for: this is a bug in almanac", entry.Key)
+	}
+	if closing.Keys, err = r.store.Filed(ctx, run.Workflow, key); err != nil {
+		return effect.Closing{}, fmt.Errorf("%s: %w", entry.Key, err)
+	}
+	return closing, nil
 }
 
 func provided[T any](set *providers.Set, name string) (T, error) {

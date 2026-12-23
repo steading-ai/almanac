@@ -347,7 +347,7 @@ func describeStartup(w *world) {
 		rt := w.runtimeWith(set, []workflow.Registered{dependencyUpdates}, runtime.InMode(effect.Live))
 		gomega.Expect(rt.Validate()).To(gomega.MatchError(gomega.And(
 			gomega.ContainSubstring("may Attest or Push but no Forge"),
-			gomega.ContainSubstring("may File or Ask but no Tracker"),
+			gomega.ContainSubstring("may File, Ask or Resolve but no Tracker"),
 		)))
 		gomega.Expect(w.runtimeWith(set, []workflow.Registered{dependencyUpdates}).Validate()).To(gomega.Succeed(), "a dry run applies nothing, so needs neither")
 	})

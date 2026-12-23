@@ -20,7 +20,7 @@ const (
 	Failure = effect.Failure
 )
 
-// Title holds a title's format, which must be a string constant, for Ask and File. Fill its
+// Title holds a title's format, which must be a string constant, for Ask, File and Resolve. Fill its
 // verbs, such as %d, with clean facts given after it.
 var Title = hostile.NewFormat
 
@@ -141,4 +141,29 @@ func (p PushEffect) Holding(context string) PushEffect {
 func (p PushEffect) Model() model.Effect {
 	push := p.push
 	return model.Effect{Push: &push}
+}
+
+// Item is which tracker entry a Resolve closes.
+type Item struct {
+	named model.Ref
+	filed []model.Ref
+}
+
+// Named is the entry the tracker itself calls name, such as an issue's number.
+func Named(name CleanFact[hostile.Slug]) Item { return Item{named: name.name} }
+
+// Filed is whatever this workflow filed, in any earlier run, under the key these values make
+// when joined with ":", as Key joins them.
+func Filed(key ...Clean) Item {
+	var item Item
+	for _, k := range key {
+		item.filed = append(item.filed, k.ref())
+	}
+	return item
+}
+
+// Resolve closes item in the tracker for target. Its evidence is a title made from format and
+// clean values, so a model's words can never be the reason work is closed.
+func Resolve(target CleanFact[hostile.Slug], item Item, format hostile.Format, evidence ...Clean) Effect {
+	return template{Resolve: &model.ResolveEffect{Target: target.name, Named: item.named, Filed: item.filed, Evidence: title(format, evidence)}}
 }

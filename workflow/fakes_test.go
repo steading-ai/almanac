@@ -115,8 +115,9 @@ func (e *opened) Parse(p *wire.Payload) {
 
 type noTracker struct{}
 
-func (noTracker) File(context.Context, string, effect.Issue) error   { return nil }
-func (noTracker) Ask(context.Context, string, effect.Question) error { return nil }
+func (noTracker) File(context.Context, string, effect.Issue) error      { return nil }
+func (noTracker) Ask(context.Context, string, effect.Question) error    { return nil }
+func (noTracker) Resolve(context.Context, string, effect.Closing) error { return nil }
 
 func providersWith(tracker effect.Tracker) *providers.Set {
 	return providers.Provide(providers.New(), tracker)

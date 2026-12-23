@@ -59,6 +59,10 @@ type Store interface {
 	// Outbox is a run's recorded effects, in order, whatever their status.
 	Outbox(ctx context.Context, runID string) ([]Entry, error)
 
+	// Filed is the keys of the File effects applied for a workflow's key, in
+	// any run, oldest first.
+	Filed(ctx context.Context, workflow, key string) ([]string, error)
+
 	// Delivered marks an effect applied. Marking it again changes nothing.
 	Delivered(ctx context.Context, key string) error
 

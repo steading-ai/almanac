@@ -6,6 +6,7 @@ package check_test
 
 import (
 	"context"
+	"slices"
 
 	"github.com/ivy/almanac/agent"
 	cooledpkg "github.com/ivy/almanac/cooled"
@@ -172,7 +173,7 @@ func titleNamesAVariable() model.Workflow {
 
 func unknownEffect() model.Workflow {
 	w := whole()
-	w.May = append(w.May, effect.KindPush+1)
+	w.May = append(w.May, slices.Max(effect.Kinds())+1)
 	return w
 }
 

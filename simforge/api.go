@@ -46,6 +46,8 @@ func (f *Forge) handler() http.Handler {
 		"PATCH /repos/{owner}/{repo}/git/refs/heads/{branch...}": f.updateRef,
 		"GET /repos/{owner}/{repo}/issues":                       f.issues,
 		"POST /repos/{owner}/{repo}/issues":                      f.createIssue,
+		"GET /repos/{owner}/{repo}/issues/{number}":              f.issue,
+		"PATCH /repos/{owner}/{repo}/issues/{number}":            f.updateIssue,
 		"GET /repos/{owner}/{repo}/issues/{number}/comments":     f.comments,
 		"POST /repos/{owner}/{repo}/issues/{number}/comments":    f.createComment,
 		"POST /repos/{owner}/{repo}/issues/{number}/assignees":   f.addAssignees,
@@ -611,6 +613,40 @@ func (f *Forge) createIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	f.world.issues[name] = append(f.world.issues[name], i)
 	reply(w, http.StatusCreated, f.world.issueJSON(name, i))
+}
+
+// issue reads one issue. As on GitHub, a pull request is served as an issue too, with a
+// pull_request field.
+func (f *Forge) issue(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	name, n := fullName(r), number(r)
+	if i := f.world.issue(name, n); i != nil {
+		reply(w, http.StatusOK, f.world.issueJSON(name, *i))
+		return
+	}
+	if p := f.world.pull(name, n); p != nil {
+		served := f.world.issueJSON(name, issue{number: n, title: p.Title, labels: p.Labels})
+		served["pull_request"] = object{"url": f.world.url(fmt.Sprintf("/repos/%s/pulls/%d", name, n))}
+		reply(w, http.StatusOK, served)
+		return
+	}
+	missing(w)
+}
+
+// updateIssue opens or closes an issue.
+func (f *Forge) updateIssue(w http.ResponseWriter, r *http.Request) {
+	body := decode(r)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	name := fullName(r)
+	i := f.world.issue(name, number(r))
+	if i == nil {
+		missing(w)
+		return
+	}
+	i.closed = str(body, "state") == "closed"
+	reply(w, http.StatusOK, f.world.issueJSON(name, *i))
 }
 
 func (f *Forge) comments(w http.ResponseWriter, r *http.Request) {

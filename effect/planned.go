@@ -11,11 +11,12 @@ import (
 // Planned is an effect as the outbox stores it, and exactly one of its fields is set. Its JSON
 // names the kind, as {"Push": {...}}, and hostile bodies and patches stay tagged in it.
 type Planned struct {
-	Attest *Attest   `json:"Attest,omitempty"`
-	Await  *Await    `json:"Await,omitempty"`
-	File   *Issue    `json:"File,omitempty"`
-	Ask    *Question `json:"Ask,omitempty"`
-	Push   *Commit   `json:"Push,omitempty"`
+	Attest  *Attest     `json:"Attest,omitempty"`
+	Await   *Await      `json:"Await,omitempty"`
+	File    *Issue      `json:"File,omitempty"`
+	Ask     *Question   `json:"Ask,omitempty"`
+	Push    *Commit     `json:"Push,omitempty"`
+	Resolve *Resolution `json:"Resolve,omitempty"`
 }
 
 // Issue is work for a tracker to file.
@@ -48,6 +49,13 @@ type Commit struct {
 	Base hostile.Sha `json:"base"`
 	// Patch stays tagged as hostile when stored. It was checked before it was planned.
 	Patch hostile.Of[patch.Patch] `json:"patch"`
+}
+
+// Resolution is tracker work to close. The runtime turns Item into a Closing when it applies it.
+type Resolution struct {
+	Target   hostile.Slug `json:"target"`
+	Item     Item         `json:"item"`
+	Evidence string       `json:"evidence"`
 }
 
 // Plan is e as the outbox stores it. It refuses an effect missing what it needs, such as a
@@ -90,6 +98,14 @@ func Plan(e Effect) (Planned, error) {
 			Base:    e.Patch.Base(),
 			Patch:   e.Patch.Patch(),
 		}}, nil
+	case Resolve:
+		if e.Item.IsZero() {
+			return Planned{}, errors.New("effect: a Resolve needs the work it closes: name it with effect.Named or effect.Filed where the workflow decides it")
+		}
+		if e.Evidence.String() == "" {
+			return Planned{}, errors.New("effect: a Resolve needs evidence: make it with hostile.Titlef where the workflow decides it")
+		}
+		return Planned{Resolve: &Resolution{Target: e.Target, Item: e.Item, Evidence: e.Evidence.String()}}, nil
 	}
 	return Planned{}, errors.New("effect: no effect to plan")
 }
@@ -107,6 +123,8 @@ func (p Planned) Kind() Kind {
 		return KindAsk
 	case p.Push != nil:
 		return KindPush
+	case p.Resolve != nil:
+		return KindResolve
 	}
 	return 0
 }
@@ -120,13 +138,13 @@ func (p *Planned) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	set := 0
-	for _, isSet := range []bool{read.Attest != nil, read.Await != nil, read.File != nil, read.Ask != nil, read.Push != nil} {
+	for _, isSet := range []bool{read.Attest != nil, read.Await != nil, read.File != nil, read.Ask != nil, read.Push != nil, read.Resolve != nil} {
 		if isSet {
 			set++
 		}
 	}
 	if set != 1 {
-		return errors.New(`effect: a planned effect holds exactly one of "Attest", "Await", "File", "Ask" or "Push"`)
+		return errors.New(`effect: a planned effect holds exactly one of "Attest", "Await", "File", "Ask", "Push" or "Resolve"`)
 	}
 	*p = Planned(read)
 	return nil

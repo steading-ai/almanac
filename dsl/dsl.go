@@ -123,11 +123,12 @@ func PackageSubject(repo, pkg CleanFact[hostile.Slug]) model.Subject {
 
 // The kinds of effect a workflow may produce, for May.
 const (
-	Attests = effect.KindAttest
-	Awaits  = effect.KindAwait
-	Files   = effect.KindFile
-	Asks    = effect.KindAsk
-	Pushes  = effect.KindPush
+	Attests  = effect.KindAttest
+	Awaits   = effect.KindAwait
+	Files    = effect.KindFile
+	Asks     = effect.KindAsk
+	Pushes   = effect.KindPush
+	Resolves = effect.KindResolve
 )
 
 // May is every kind of effect the workflow may produce. The runtime applies no other.

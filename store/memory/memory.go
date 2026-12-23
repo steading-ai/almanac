@@ -321,6 +321,28 @@ func (s *Store) Outbox(_ context.Context, runID string) ([]store.Entry, error) {
 	return s.entries(func(e store.Entry) bool { return e.RunID == runID }), nil
 }
 
+func (s *Store) Filed(_ context.Context, workflow, key string) ([]string, error) {
+	var keys []string
+	// entries holds the lock while it asks, so the runs are safe to read here.
+	for _, e := range s.entries(func(e store.Entry) bool {
+		run, ok := s.runs[e.RunID]
+		return ok && run.Workflow == workflow && run.Key == key && e.Status == store.Applied && files(e.Effect)
+	}) {
+		keys = append(keys, e.Key)
+	}
+	return keys, nil
+}
+
+// files reports whether a stored effect is a File, by the kind its JSON names.
+func files(stored json.RawMessage) bool {
+	var kinds map[string]json.RawMessage
+	if json.Unmarshal(stored, &kinds) != nil {
+		return false
+	}
+	_, ok := kinds["File"]
+	return ok
+}
+
 func (s *Store) entries(keep func(store.Entry) bool) []store.Entry {
 	s.mu.Lock()
 	defer s.mu.Unlock()

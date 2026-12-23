@@ -399,6 +399,8 @@ func (w *walk) effect(ctx context.Context, t template) ([]effect.Effect, error) 
 		return w.ask(ctx, *t.Ask, t.show)
 	case t.Push != nil:
 		return w.push(ctx, *t.Push)
+	case t.Resolve != nil:
+		return w.resolve(ctx, *t.Resolve)
 	}
 	return nil, errors.New("the template holds no effect")
 }
@@ -435,6 +437,32 @@ func (w *walk) ask(ctx context.Context, a model.AskEffect, show *vocab.Entry) ([
 		return nil, err
 	}
 	return []effect.Effect{effect.Ask{Question: question, Target: target, Pull: pull, Body: body}}, nil
+}
+
+func (w *walk) resolve(ctx context.Context, r model.ResolveEffect) ([]effect.Effect, error) {
+	target, err := typed[hostile.Slug](ctx, w, r.Target)
+	if err != nil {
+		return nil, err
+	}
+	var item effect.Item
+	if r.Named != "" {
+		name, err := typed[hostile.Slug](ctx, w, r.Named)
+		if err != nil {
+			return nil, err
+		}
+		item = effect.Named(name)
+	} else {
+		key, err := w.key(ctx, r.Filed)
+		if err != nil {
+			return nil, err
+		}
+		item = effect.Filed(key)
+	}
+	evidence, err := w.title(ctx, r.Evidence)
+	if err != nil {
+		return nil, err
+	}
+	return []effect.Effect{effect.Resolve{Target: target, Item: item, Evidence: evidence}}, nil
 }
 
 // push pushes the patch the policy accepted. The model names it by the fact "checked"; the
@@ -516,14 +544,23 @@ func (w *walk) subjects(subjects []model.Subject, known bool) ([]workflow.Subjec
 // key is the event's key fields as text, joined with ":".
 func (e *Workflow) key(known facts) (string, error) {
 	w := &walk{e: e, facts: known}
-	parts := make([]string, len(e.model.Key))
-	for i, ref := range e.model.Key {
-		value, err := w.value(context.Background(), ref)
+	key, err := w.key(context.Background(), e.model.Key)
+	if err != nil {
+		return "", e.at("key", err)
+	}
+	return key, nil
+}
+
+// key is the values refs name as text, joined with ":".
+func (w *walk) key(ctx context.Context, refs []model.Ref) (string, error) {
+	parts := make([]string, len(refs))
+	for i, ref := range refs {
+		value, err := w.value(ctx, ref)
 		if err != nil {
-			return "", e.at("key", err)
+			return "", err
 		}
 		if parts[i], err = keyText(value); err != nil {
-			return "", e.at("key", fmt.Errorf("%s: %w", ref, err))
+			return "", fmt.Errorf("%s: %w", ref, err)
 		}
 	}
 	return strings.Join(parts, ":"), nil

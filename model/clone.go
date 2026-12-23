@@ -102,6 +102,12 @@ func cloneEffects(effects []Effect) []Effect {
 			e.Ask = &a
 		}
 		e.Push = clonePointer(e.Push)
+		if e.Resolve != nil {
+			r := *e.Resolve
+			r.Filed = slices.Clone(r.Filed)
+			r.Evidence.Values = slices.Clone(r.Evidence.Values)
+			e.Resolve = &r
+		}
 		out[i] = e
 	}
 	return out

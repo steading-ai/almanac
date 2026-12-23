@@ -10,6 +10,7 @@ import (
 	"github.com/ivy/almanac/almanacs/renovate/buildfailures"
 	"github.com/ivy/almanac/almanacs/renovate/securityfixes"
 	"github.com/ivy/almanac/effect"
+	"github.com/ivy/almanac/internal/fixture/sample"
 	"github.com/ivy/almanac/model"
 	"github.com/ivy/almanac/views"
 )
@@ -61,6 +62,18 @@ var _ = Describe("Outcomes", func() {
 		},
 		Entry("build_failures", buildfailures.Model, 11),
 		Entry("security_fixes", securityfixes.Model, 11),
+	)
+
+	DescribeTable("says what a Resolve closes, and on what evidence",
+		func(w model.Workflow, text string) {
+			s, err := views.Outcomes(sample.Vocabulary, w)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(s.Endings).To(HaveLen(1))
+			Expect(s.Endings[0].Effects).To(HaveLen(1))
+			Expect(s.Endings[0].Effects[0].Text).To(Equal(text))
+		},
+		Entry("work filed under a key", closesFiled, "close what this workflow filed under event.issue_id in event.repo, on the evidence “Error {event.issue_id} is gone”"),
+		Entry("an entry the tracker names", closesNamed, "close event.repo in event.repo, on the evidence “Error {event.issue_id} is gone”"),
 	)
 
 	It("lists the conditions on the path to an ending, in the order a run meets them", func() {

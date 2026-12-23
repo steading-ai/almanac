@@ -1,8 +1,9 @@
 // Package effect is the closed set of ways a workflow touches the world: attest a status,
-// await a change, file work, ask a person, push a checked patch (R-21). Nothing here merges or
-// closes: the repository's rules and Renovate do that (principle 8).
+// await a change, file work, ask a person, push a checked patch, close tracker work on evidence
+// code checked (R-21). Nothing here merges or closes a pull request: the repository's rules and
+// Renovate do that (principle 8).
 //
-// [Effect] has an unexported method, so no package can add an effect, and the set is the five
+// [Effect] has an unexported method, so no package can add an effect, and the set is the six
 // types below.
 package effect
 
@@ -59,17 +60,27 @@ type Push struct {
 	Patch patch.Checked
 }
 
-func (Attest) Kind() Kind { return KindAttest }
-func (Await) Kind() Kind  { return KindAwait }
-func (File) Kind() Kind   { return KindFile }
-func (Ask) Kind() Kind    { return KindAsk }
-func (Push) Kind() Kind   { return KindPush }
+// Resolve closes tracker work. Evidence is a title, so it holds only what code checked: a model
+// can stop a close by failing a check, and cannot write the reason for one.
+type Resolve struct {
+	Target   hostile.Slug
+	Item     Item
+	Evidence hostile.Title
+}
 
-func (Attest) effect() {}
-func (Await) effect()  {}
-func (File) effect()   {}
-func (Ask) effect()    {}
-func (Push) effect()   {}
+func (Attest) Kind() Kind  { return KindAttest }
+func (Await) Kind() Kind   { return KindAwait }
+func (File) Kind() Kind    { return KindFile }
+func (Ask) Kind() Kind     { return KindAsk }
+func (Push) Kind() Kind    { return KindPush }
+func (Resolve) Kind() Kind { return KindResolve }
+
+func (Attest) effect()  {}
+func (Await) effect()   {}
+func (File) effect()    {}
+func (Ask) effect()     {}
+func (Push) effect()    {}
+func (Resolve) effect() {}
 
 // Summary is what a guard sees of an effect. It holds no event text, so text cannot inject a
 // guard.

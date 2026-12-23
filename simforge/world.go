@@ -158,6 +158,7 @@ type issue struct {
 	number      int
 	title, body string
 	labels      []string
+	closed      bool
 }
 
 type delivery struct {
@@ -496,10 +497,24 @@ func (w *world) commentJSON(repo string, number int, body string) object {
 	}
 }
 
+// issue is the issue numbered number in repo, or nil.
+func (w *world) issue(repo string, number int) *issue {
+	for i := range w.issues[repo] {
+		if w.issues[repo][i].number == number {
+			return &w.issues[repo][i]
+		}
+	}
+	return nil
+}
+
 func (w *world) issueJSON(repo string, i issue) object {
+	state := "open"
+	if i.closed {
+		state = "closed"
+	}
 	return object{
 		"id": i.number, "node_id": "I_1", "number": i.number, "title": i.title,
-		"body": nullable(i.body), "state": "open", "locked": false, "labels": list(i.labels, labelJSON),
+		"body": nullable(i.body), "state": state, "locked": false, "labels": list(i.labels, labelJSON),
 		"user": nil, "assignee": nil, "assignees": []any{}, "milestone": nil, "comments": 0,
 		"url":        w.url(fmt.Sprintf("/repos/%s/issues/%d", repo, i.number)),
 		"html_url":   w.url(fmt.Sprintf("/%s/issues/%d", repo, i.number)),

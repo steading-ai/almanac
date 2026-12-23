@@ -24,6 +24,7 @@ import (
 	"github.com/ivy/almanac/internal/fixture/sample"
 	"github.com/ivy/almanac/internal/fixture/workflows"
 	"github.com/ivy/almanac/internal/pgtest"
+	"github.com/ivy/almanac/model"
 	"github.com/ivy/almanac/providers"
 	"github.com/ivy/almanac/runtime"
 	"github.com/ivy/almanac/store"
@@ -94,7 +95,19 @@ func (w *world) providers() *providers.Set {
 // runtime is a live runtime with set, on the world's store and clock. Opening the store again
 // for each runtime is a restart.
 func (w *world) runtime(set *providers.Set) *runtime.Runtime {
-	return runtime.New(w.workflows(), set,
+	return w.runtimeOf(set, w.workflows()...)
+}
+
+// runnable is a model over the probe vocabulary, made runnable.
+func (w *world) runnable(m model.Workflow) workflow.Registered {
+	GinkgoHelper()
+	e, err := engine.New(probes, m)
+	Expect(err).NotTo(HaveOccurred())
+	return e
+}
+
+func (w *world) runtimeOf(set *providers.Set, runs ...workflow.Registered) *runtime.Runtime {
+	return runtime.New(runs, set,
 		runtime.WithStore(w.open(almanac)),
 		runtime.WithClock(w.clock),
 		runtime.InMode(effect.Live),
@@ -258,6 +271,49 @@ func throughTheRuntime(fresh storetest.Fresh) {
 		Expect(failing.called()).To(BeEmpty())
 	})
 
+	It("closes only what its workflow filed under that key, and replays the close with no tracker", func() {
+		happened := func(delivery, repo string, stop bool) runtime.Envelope {
+			return runtime.Envelope{Source: "probe", DeliveryID: delivery, Kind: "probe.happened",
+				Payload: json.RawMessage(fmt.Sprintf(`{"repo": %q, "stop": %t}`, repo, stop))}
+		}
+		rt := w.runtimeOf(w.providers(), w.runnable(filesThenResolves))
+		w.settle(rt, happened("p-1", repo, false))
+		w.settle(rt, happened("p-2", "octo-org/other", false))
+		stopped := w.settle(rt, happened("p-3", repo, true))
+		Expect(stopped.Result).To(Equal(runtime.Ran), stopped.Reason)
+		Expect(planned(stopped.Effects)).To(MatchJSON(`[{"Resolve": {"target": "` + repo + `", "item": {"Filed": {"key": "` + repo + `"}}, "evidence": "` + repo + ` has stopped"}}]`))
+
+		filed := w.tracker.Filed()
+		Expect(filed).To(HaveLen(2))
+		Expect(filed[0].Target).To(Equal(repo))
+		resolved := w.tracker.Resolved()
+		Expect(resolved).To(HaveLen(1))
+		Expect(resolved[0].Closing.Target.String()).To(Equal(repo))
+		Expect(resolved[0].Closing.Keys).To(Equal([]string{filed[0].Key}))
+		Expect(resolved[0].Closing.Evidence).To(Equal(repo + " has stopped"))
+
+		failing := &down{}
+		set := providers.New()
+		providers.Provide[effect.Tracker](set, failing)
+		again, err := w.runtimeOf(set, w.runnable(filesThenResolves)).Replay(w.ctx, stopped.RunID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(planned(again.Effects)).To(MatchJSON(planned(stopped.Effects)))
+		Expect(failing.called()).To(BeEmpty())
+	})
+
+	It("closes the entry the tracker itself names", func() {
+		rt := w.runtimeOf(w.providers(), w.runnable(resolvesNamed))
+		w.settle(rt, runtime.Envelope{Source: "probe", DeliveryID: "p-1", Kind: "probe.happened", Payload: json.RawMessage(`{"repo": "` + repo + `", "stop": true}`)})
+		Expect(w.tracker.Resolved()).To(HaveLen(1))
+		Expect(w.tracker.Resolved()[0].Closing.Name.String()).To(Equal(repo))
+		Expect(w.tracker.Resolved()[0].Closing.Keys).To(BeEmpty())
+	})
+
+	It("needs a tracker to go live with a Resolve", func() {
+		err := w.runtimeOf(providers.New(), w.runnable(filesThenResolves)).Validate()
+		Expect(err).To(MatchError(ContainSubstring("may File, Ask or Resolve but no Tracker is provided")))
+	})
+
 	It("checks at start-up that every provider and harness the models need is set up", func() {
 		err := runtime.New(w.workflows(), providers.New(), runtime.InMode(effect.Live)).Validate()
 		Expect(err).To(MatchError(And(
@@ -292,10 +348,11 @@ func (d *down) called() []string {
 	return d.calls
 }
 
-func (d *down) Attest(context.Context, string, effect.Attest) error { return d.call("Attest") }
-func (d *down) Push(context.Context, string, effect.Commit) error   { return d.call("Push") }
-func (d *down) File(context.Context, string, effect.Issue) error    { return d.call("File") }
-func (d *down) Ask(context.Context, string, effect.Question) error  { return d.call("Ask") }
+func (d *down) Attest(context.Context, string, effect.Attest) error   { return d.call("Attest") }
+func (d *down) Push(context.Context, string, effect.Commit) error     { return d.call("Push") }
+func (d *down) File(context.Context, string, effect.Issue) error      { return d.call("File") }
+func (d *down) Ask(context.Context, string, effect.Question) error    { return d.call("Ask") }
+func (d *down) Resolve(context.Context, string, effect.Closing) error { return d.call("Resolve") }
 
 func (d *down) YesProbability(context.Context, agent.Pass, string, json.RawMessage) (float64, error) {
 	return 0, d.call("YesProbability")

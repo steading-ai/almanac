@@ -134,6 +134,40 @@ func (q *Queries) Enqueue(ctx context.Context, arg EnqueueParams) (bool, error) 
 	return inserted, err
 }
 
+const filed = `-- name: Filed :many
+SELECT o.key FROM outbox o JOIN runs r ON r.id = o.run_id
+WHERE o.almanac = $1 AND r.workflow = $2 AND r.key = $3
+  AND o.status = 'applied' AND o.effect -> 'File' IS NOT NULL
+ORDER BY o.created_at, o.run_id, o.seq
+`
+
+type FiledParams struct {
+	Almanac  string
+	Workflow string
+	Key      string
+}
+
+// The keys of the File effects applied for a workflow's key, oldest first.
+func (q *Queries) Filed(ctx context.Context, arg FiledParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, filed, arg.Almanac, arg.Workflow, arg.Key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		items = append(items, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const finishRun = `-- name: FinishRun :one
 WITH finished AS (
     UPDATE runs SET status = 'finished', finished_at = now()
