@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
 	"github.com/ivy/almanac/deliveries"
+	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/internal/pgtest"
 	"github.com/ivy/almanac/store"
 	"github.com/ivy/almanac/store/postgres"
@@ -105,6 +107,52 @@ var _ = Describe("The PostgreSQL store", Label("db"), func() {
 
 		Expect(s.Admit(ctx, "t", "d1", queue("k", "1"))).To(Equal(store.Queued))
 		Expect(log.Append(ctx, deliveries.Delivery{Source: "t", DeliveryID: "d1", Kind: "k", Body: []byte("{}")})).To(BeTrue())
+	})
+
+	// The lock on runs stops the claim after it has read the waiting event and before it takes the
+	// event off the queue, so the admission always lands between the two.
+	It("keeps an event that arrives while its key is being claimed", func(ctx SpecContext) {
+		pool := migrated(ctx)
+		s := postgres.New(pool, "claiming")
+		Expect(s.Admit(ctx, "t", "d1", queue("k", `"old"`))).To(Equal(store.Queued))
+		waiting := func() int {
+			GinkgoHelper()
+			var n int
+			Expect(pool.QueryRow(ctx, "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted").Scan(&n)).To(Succeed())
+			return n
+		}
+		gate, err := pool.Begin(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = gate.Exec(ctx, "LOCK TABLE runs IN SHARE MODE")
+		Expect(err).NotTo(HaveOccurred())
+
+		request := store.ClaimRequest{Budgets: []store.Budget{{Workflow: "w", Limit: 10}}, Window: time.Hour, Now: time.Now()}
+		claimed := make(chan store.Claim, 1)
+		go func() {
+			defer GinkgoRecover()
+			claim, err := s.Claim(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			claimed <- claim
+		}()
+		Eventually(waiting).Should(Equal(1), "the claim has read the old event")
+		admitted := make(chan store.Ingest, 1)
+		go func() {
+			defer GinkgoRecover()
+			ingest, err := s.Admit(ctx, "t", "d2", queue("k", `"new"`))
+			Expect(err).NotTo(HaveOccurred())
+			admitted <- ingest
+		}()
+		Eventually(func() bool { return len(admitted) == 1 || waiting() == 2 }).Should(BeTrue())
+		Expect(gate.Commit(ctx)).To(Succeed())
+
+		first := <-claimed
+		Expect(first.Run.Payload).To(MatchJSON(`"old"`))
+		Expect(<-admitted).To(Equal(store.MarkedDirty))
+		Expect(s.Release(ctx, first.Run.ID, store.Ending{}, effect.Live)).To(Succeed())
+		second, err := s.Claim(ctx, request)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(second.Run).NotTo(BeNil(), "the new event runs once the old one's run ends")
+		Expect(second.Run.Payload).To(MatchJSON(`"new"`))
 	})
 
 	It("migrates once when almanacs start at once", func(ctx SpecContext) {
