@@ -117,9 +117,13 @@ func (n *reader) spread(body *ast.BlockStmt) {
 			switch node := node.(type) {
 			case *ast.AssignStmt:
 				for i, target := range node.Lhs {
-					if n.isRaw(source(node.Rhs, len(node.Lhs), i)) {
+					if n.isRaw(source(node.Rhs, len(node.Lhs), i)) || n.keyedByRaw(target) {
 						mark(target)
 					}
+				}
+			case *ast.IncDecStmt:
+				if n.keyedByRaw(node.X) {
+					mark(node.X)
 				}
 			case *ast.ValueSpec:
 				for i, name := range node.Names {
@@ -128,12 +132,9 @@ func (n *reader) spread(body *ast.BlockStmt) {
 					}
 				}
 			case *ast.RangeStmt:
-				if n.isRaw(node.X) {
-					if node.Key != nil {
-						mark(node.Key)
-					}
-					if node.Value != nil {
-						mark(node.Value)
+				for _, target := range rangeTargets(node) {
+					if n.isRaw(node.X) || n.keyedByRaw(target) {
+						mark(target)
 					}
 				}
 			case *ast.CallExpr:
@@ -145,6 +146,37 @@ func (n *reader) spread(body *ast.BlockStmt) {
 			}
 			return true
 		})
+	}
+}
+
+// rangeTargets is what a range statement assigns to: its key and its value, if it has them.
+func rangeTargets(loop *ast.RangeStmt) []ast.Expr {
+	var targets []ast.Expr
+	for _, target := range []ast.Expr{loop.Key, loop.Value} {
+		if target != nil {
+			targets = append(targets, target)
+		}
+	}
+	return targets
+}
+
+// keyedByRaw reports whether assigning to target puts raw text in a map as a key, at any depth.
+// The map keeps its keys, whatever is assigned.
+func (n *reader) keyedByRaw(target ast.Expr) bool {
+	for {
+		switch expr := ast.Unparen(target).(type) {
+		case *ast.IndexExpr:
+			if n.isRaw(expr.Index) {
+				return true
+			}
+			target = expr.X
+		case *ast.SelectorExpr:
+			target = expr.X
+		case *ast.StarExpr:
+			target = expr.X
+		default:
+			return false
+		}
 	}
 }
 
@@ -206,6 +238,9 @@ func (n *reader) isRaw(expr ast.Expr) bool {
 	case *ast.CompositeLit:
 		for _, element := range expr.Elts {
 			if pair, ok := element.(*ast.KeyValueExpr); ok {
+				if n.isRaw(pair.Key) {
+					return true
+				}
 				element = pair.Value
 			}
 			if n.isRaw(element) {
@@ -236,6 +271,12 @@ func (n *reader) check(node ast.Node) bool {
 		}
 	case *ast.AssignStmt:
 		n.checkAssign(node)
+	case *ast.IncDecStmt:
+		n.checkTarget(node, node.X, false)
+	case *ast.RangeStmt:
+		for _, target := range rangeTargets(node) {
+			n.checkTarget(node, target, n.isRaw(node.X))
+		}
 	case *ast.SendStmt:
 		if n.isRaw(node.Value) {
 			n.report(node, "sends it on a channel")
@@ -283,14 +324,20 @@ func (n *reader) checkMapCall(call *ast.CallExpr) {
 
 func (n *reader) checkAssign(assign *ast.AssignStmt) {
 	for i, target := range assign.Lhs {
-		if !n.isRaw(source(assign.Rhs, len(assign.Lhs), i)) {
+		raw := n.isRaw(source(assign.Rhs, len(assign.Lhs), i))
+		if raw && !n.maps() && assign.Tok == token.ADD_ASSIGN {
+			n.report(assign, "concatenates it with +=")
 			continue
 		}
-		if !n.maps() && assign.Tok == token.ADD_ASSIGN {
-			n.report(assign, "concatenates it with +=")
-		} else if n.outside(target) {
-			n.report(assign, "stores it outside the function")
-		}
+		n.checkTarget(assign, target, raw)
+	}
+}
+
+// checkTarget refuses a statement that assigns raw text to target, or keys target by it, where
+// target reaches past the function.
+func (n *reader) checkTarget(statement ast.Node, target ast.Expr, raw bool) {
+	if (raw || n.keyedByRaw(target)) && n.outside(target) {
+		n.report(statement, "stores it outside the function")
 	}
 }
 

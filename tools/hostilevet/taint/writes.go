@@ -34,7 +34,8 @@ var appliers = []string{
 // checkWrites refuses reaching a Forge or Tracker method anywhere but in the runtime. A part
 // that called Push for itself could push a patch no policy checked. A writer is known by its
 // name and what it takes, so one behind another interface, or on package github's own types, is
-// refused too. Tests may call one, to show what it does.
+// refused too. So is one whose type parameters could make it a writer, because where it is called
+// does not show what they stand for. Tests may call one, to show what it does.
 func checkWrites(pass *analysis.Pass, root inspector.Cursor) {
 	if slices.Contains(appliers, strings.TrimSuffix(pass.Pkg.Path(), "_test")) {
 		return
@@ -54,5 +55,20 @@ func isWriter(method *types.Func) bool {
 		return false
 	}
 	params := method.Signature().Params()
-	return params.Len() > 0 && isNamed(params.At(params.Len()-1).Type(), effectPath, takes)
+	if params.Len() == 0 {
+		return false
+	}
+	last := params.At(params.Len() - 1).Type()
+	return isNamed(last, effectPath, takes) || isTypeParam(last) && couldTakeKey(params)
+}
+
+// couldTakeKey reports whether params could be a writer's: a context, a key and what it writes.
+// A container's Push of one item could not.
+func couldTakeKey(params *types.Tuple) bool {
+	if params.Len() != 3 {
+		return false
+	}
+	ctx, key := params.At(0).Type(), params.At(1).Type()
+	return (isTypeParam(ctx) || isNamed(ctx, "context", "Context")) &&
+		(isTypeParam(key) || types.Identical(key, types.Typ[types.String]))
 }
