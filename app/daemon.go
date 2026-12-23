@@ -149,7 +149,7 @@ type Daemon struct {
 
 // Run follows the log until ctx ends. Then no new run starts, and a run under way gets Grace
 // to finish. A run still going after that is abandoned, left running in the store, and requeued
-// by Recover when the almanac next starts.
+// by whichever process next runs the almanac.
 //
 // A run that meets a lost store waits for it, and finishes when the store returns.
 //
@@ -219,7 +219,14 @@ func (d *Daemon) follow(following, work context.Context) {
 	// the ping below may have come too early to see it.
 	settle := func(context.Context) error {
 		d.Health.Set(true)
-		_, err := d.Runtime.Settle(work)
+		requeued, err := d.Runtime.Recover(work)
+		if err != nil {
+			return err
+		}
+		if requeued > 0 {
+			d.Logger.Warn("requeued runs nobody was working", "requeued", requeued)
+		}
+		_, err = d.Runtime.Settle(work)
 		if errors.Is(err, runtime.ErrHeldElsewhere) {
 			// Whatever is queued is that process's to run, unless it goes away: ask again when the
 			// log next wakes.

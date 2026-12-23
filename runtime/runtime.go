@@ -39,8 +39,7 @@ const (
 	MaxDeliveryAttempts = 5
 )
 
-// Runtime runs one almanac's workflows. Its methods are safe to call concurrently, except
-// Recover, which only a starting daemon may call.
+// Runtime runs one almanac's workflows. Its methods are safe to call concurrently.
 type Runtime struct {
 	workflows []workflow.Registered
 	// providers is what runs and scans reach: the binary's set, with every write and model
@@ -52,6 +51,7 @@ type Runtime struct {
 	readOnly  bool
 	store     store.Store
 	lease     store.Lease
+	working   work
 	clock     clock.Clock
 	log       *slog.Logger
 
@@ -164,9 +164,10 @@ func (r *Runtime) Ping(ctx context.Context) error {
 	return err
 }
 
-// Recover requeues every run marked running, and returns how many. With a lease, it recovers
-// nothing unless this process holds it and no other could still be working a run. Only a daemon
-// starting up may call it.
+// Recover requeues the runs marked running that nobody is working: those a dead process left,
+// and one whose claim was committed without its answer reaching this process. It returns how
+// many. With a lease, it recovers nothing unless this process holds it and no other could still
+// be working a run. Without one, the caller must know there is no other process.
 func (r *Runtime) Recover(ctx context.Context) (int, error) {
 	if r.lease != nil {
 		if _, err := r.term(ctx); errors.Is(err, ErrHeldElsewhere) {
@@ -178,7 +179,9 @@ func (r *Runtime) Recover(ctx context.Context) (int, error) {
 			return 0, err
 		}
 	}
-	return r.store.Recover(ctx)
+	r.working.claiming.Lock()
+	defer r.working.claiming.Unlock()
+	return r.store.Recover(ctx, r.working.list()...)
 }
 
 // RunsFor is the runs linked to a subject, oldest first.

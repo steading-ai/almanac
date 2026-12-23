@@ -136,10 +136,10 @@ SET attempts = attempts + 1,
 WHERE key = @key AND almanac = @almanac;
 
 -- name: Interrupt :many
--- Ends the runs a crash left running, in the order they started.
+-- Ends the runs left running that nobody is working, in the order they started.
 WITH interrupted AS (
     UPDATE runs SET status = 'interrupted', finished_at = now()
-    WHERE almanac = @almanac AND status = 'running'
+    WHERE almanac = @almanac AND status = 'running' AND NOT id = ANY(@working::text[])
     RETURNING seq, id, workflow, key, payload, origin, depth
 )
 SELECT id, workflow, key, payload, origin, depth FROM interrupted ORDER BY seq;

@@ -68,9 +68,11 @@ type Store interface {
 	// attempts the effect is Failed and stops being retried.
 	DeliveryFailed(ctx context.Context, key, reason string, giveUp int) error
 
-	// Recover requeues the runs a crash left running, unless a newer event
-	// for the key is already waiting. It returns how many runs it ended.
-	Recover(ctx context.Context) (int, error)
+	// Recover requeues the runs left running by a crash or a lost claim, and
+	// not those in except, which are being worked. A newer event already
+	// waiting for a run's key stands in for it. It returns how many runs it
+	// ended.
+	Recover(ctx context.Context, except ...string) (int, error)
 
 	// Run is the run with an ID, and false if this scope has none.
 	Run(ctx context.Context, runID string) (Run, bool, error)

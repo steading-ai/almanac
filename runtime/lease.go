@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 	"errors"
+	"slices"
+	"sync"
 
 	"github.com/ivy/almanac/store"
 )
@@ -26,4 +28,30 @@ func (r *Runtime) term(ctx context.Context) (int64, error) {
 		err = ErrHeldElsewhere
 	}
 	return term, err
+}
+
+// work is the runs this process is working. Claims share claiming, and recovery takes it
+// alone, so a run is never recovered between being claimed and being listed.
+type work struct {
+	claiming sync.RWMutex
+	mu       sync.Mutex
+	runs     []string
+}
+
+func (w *work) began(runID string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.runs = append(w.runs, runID)
+}
+
+func (w *work) ended(runID string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.runs = slices.DeleteFunc(w.runs, func(id string) bool { return id == runID })
+}
+
+func (w *work) list() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.runs)
 }

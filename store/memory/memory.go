@@ -374,14 +374,16 @@ func (s *Store) DeliveryFailed(_ context.Context, key, _ string, giveUp int) err
 }
 
 // Recover implements store.Store.
-func (s *Store) Recover(context.Context) (int, error) {
+func (s *Store) Recover(_ context.Context, except ...string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	interrupted := 0
 	// Requeue in the order the runs started, so recovery keeps oldest first.
 	ids := make([]string, 0, len(s.running))
 	for _, id := range s.running {
-		ids = append(ids, id)
+		if !slices.Contains(except, id) {
+			ids = append(ids, id)
+		}
 	}
 	slices.SortFunc(ids, func(a, b string) int { return cmp.Compare(runNumber(a), runNumber(b)) })
 	for _, id := range ids {

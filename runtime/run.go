@@ -145,14 +145,7 @@ func (r *Runtime) work(ctx context.Context, budgets []store.Budget, report func(
 		if _, err := r.term(ctx); err != nil {
 			return err
 		}
-		claim, err := r.store.Claim(ctx, store.ClaimRequest{
-			Budgets: budgets,
-			Overall: r.limits.OverallRunsPerHour,
-			Window:  BudgetWindow,
-			Now:     r.clock.Now(),
-			Alert:   r.budgetAlert,
-			Mode:    r.mode,
-		})
+		claim, err := r.claim(ctx, budgets)
 		switch {
 		case err != nil:
 			return err
@@ -171,6 +164,24 @@ func (r *Runtime) work(ctx context.Context, budgets []store.Budget, report func(
 	return nil
 }
 
+// claim claims the next run, noting that this process is working it.
+func (r *Runtime) claim(ctx context.Context, budgets []store.Budget) (store.Claim, error) {
+	r.working.claiming.RLock()
+	defer r.working.claiming.RUnlock()
+	claim, err := r.store.Claim(ctx, store.ClaimRequest{
+		Budgets: budgets,
+		Overall: r.limits.OverallRunsPerHour,
+		Window:  BudgetWindow,
+		Now:     r.clock.Now(),
+		Alert:   r.budgetAlert,
+		Mode:    r.mode,
+	})
+	if err == nil && claim.Run != nil {
+		r.working.began(claim.Run.ID)
+	}
+	return claim, err
+}
+
 // finish runs a claimed run and releases it with what it decided. A run cut short because ctx
 // ended, or because the store stayed lost, is left running, so recovery requeues it.
 func (r *Runtime) finish(ctx context.Context, run store.Run) (Outcome, error) {
@@ -180,30 +191,44 @@ func (r *Runtime) finish(ctx context.Context, run store.Run) (Outcome, error) {
 	}
 	d := r.execute(ctx, w, run)
 	if d.outcome.Result == Failed && ctx.Err() != nil {
-		return Outcome{}, ctx.Err()
+		d.lost = ctx.Err()
 	}
 	if d.lost != nil {
+		r.working.ended(run.ID)
 		return Outcome{}, d.lost
 	}
-	release := func(ending store.Ending) error {
-		return r.persist(ctx, func(ctx context.Context) error { return r.store.Release(ctx, run.ID, ending, r.mode) })
-	}
-	err := release(store.Ending{Links: d.links, Effects: d.planned, Traces: r.traces(run, d.outcome)})
-	if err != nil && ctx.Err() == nil && !unavailable(err) {
-		d.outcome = Outcome{Result: Failed, RunID: run.ID, Workflow: w.Name(), Reason: "what this run decided could not be recorded: " + err.Error()}
-		if !errors.Is(err, store.ErrInterrupted) {
-			// The store would refuse it again, so end the run without it: a run left running
-			// holds its key.
-			err = release(store.Ending{})
-		} else {
-			err = nil
-		}
-	}
+	outcome, err := r.release(ctx, run, d)
 	if err != nil {
 		return Outcome{}, err
 	}
-	r.logFinished(d.outcome)
-	return d.outcome, nil
+	r.logFinished(outcome)
+	return outcome, nil
+}
+
+// release ends a run with what it decided. If the store refuses that for good, the run ends as
+// failed with nothing recorded, because a run left running holds its key.
+//
+// If even that is refused, the run stays listed as one this process is working, so that only a
+// restart runs it again: it would end the same way, having paid for its agent.
+func (r *Runtime) release(ctx context.Context, run store.Run, d decision) (Outcome, error) {
+	end := func(ending store.Ending) (refused bool, err error) {
+		err = r.persist(ctx, func(ctx context.Context) error { return r.store.Release(ctx, run.ID, ending, r.mode) })
+		refused = err != nil && ctx.Err() == nil && !unavailable(err)
+		if !refused || errors.Is(err, store.ErrInterrupted) {
+			r.working.ended(run.ID)
+		}
+		return refused, err
+	}
+	refused, err := end(store.Ending{Links: d.links, Effects: d.planned, Traces: r.traces(run, d.outcome)})
+	if !refused {
+		return d.outcome, err
+	}
+	failed := Outcome{Result: Failed, RunID: run.ID, Workflow: run.Workflow, Reason: "what this run decided was not recorded: " + err.Error()}
+	if !errors.Is(err, store.ErrInterrupted) {
+		_, err = end(store.Ending{})
+		return failed, err
+	}
+	return failed, nil
 }
 
 // decision is what one execution of a run came to.

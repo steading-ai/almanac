@@ -467,10 +467,15 @@ func (s *Store) DeliveryFailed(ctx context.Context, key, reason string, giveUp i
 }
 
 // Recover implements store.Store.
-func (s *Store) Recover(ctx context.Context) (int, error) {
+func (s *Store) Recover(ctx context.Context, except ...string) (int, error) {
 	var interrupted int
 	err := s.inTx(ctx, func(q *queries.Queries) error {
-		runs, err := q.Interrupt(ctx, s.almanac)
+		// A claim commits a run before anybody can say it is being worked, so wait for one
+		// under way.
+		if err := q.LockClaims(ctx, s.almanac); err != nil {
+			return err
+		}
+		runs, err := q.Interrupt(ctx, queries.InterruptParams{Almanac: s.almanac, Working: append([]string{}, except...)})
 		if err != nil {
 			return err
 		}

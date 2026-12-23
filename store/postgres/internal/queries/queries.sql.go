@@ -304,11 +304,16 @@ func (q *Queries) Held(ctx context.Context, arg HeldParams) ([]HeldRow, error) {
 const interrupt = `-- name: Interrupt :many
 WITH interrupted AS (
     UPDATE runs SET status = 'interrupted', finished_at = now()
-    WHERE almanac = $1 AND status = 'running'
+    WHERE almanac = $1 AND status = 'running' AND NOT id = ANY($2::text[])
     RETURNING seq, id, workflow, key, payload, origin, depth
 )
 SELECT id, workflow, key, payload, origin, depth FROM interrupted ORDER BY seq
 `
+
+type InterruptParams struct {
+	Almanac string
+	Working []string
+}
 
 type InterruptRow struct {
 	ID       string
@@ -319,9 +324,9 @@ type InterruptRow struct {
 	Depth    int32
 }
 
-// Ends the runs a crash left running, in the order they started.
-func (q *Queries) Interrupt(ctx context.Context, almanac string) ([]InterruptRow, error) {
-	rows, err := q.db.Query(ctx, interrupt, almanac)
+// Ends the runs left running that nobody is working, in the order they started.
+func (q *Queries) Interrupt(ctx context.Context, arg InterruptParams) ([]InterruptRow, error) {
+	rows, err := q.db.Query(ctx, interrupt, arg.Almanac, arg.Working)
 	if err != nil {
 		return nil, err
 	}
