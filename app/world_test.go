@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -110,6 +111,27 @@ var holding = workflow.Code[pullRequest](workflow.Coded[pullRequest, pullRequest
 		return []effect.Effect{effect.Attest{Context: trust, State: effect.Success, Repo: pr.Repo, Sha: pr.Head}}
 	},
 })
+
+// asking asks one question on each pull request opened.
+var asking = workflow.Code[pullRequest](workflow.Coded[pullRequest, pullRequest]{
+	Name:        "asking",
+	Intent:      "Ask about every pull request once.",
+	May:         []effect.Kind{effect.KindAsk},
+	RunsPerHour: 1000,
+	Key:         func(pr pullRequest) string { return pr.Repo.String() + ":" + pr.Branch.String() },
+	Gather:      func(_ context.Context, _ workflow.Cx, pr pullRequest) (pullRequest, error) { return pr, nil },
+	Decide: func(pr pullRequest) []effect.Effect {
+		return []effect.Effect{effect.Ask{Question: hostile.Titlef("Is this right?"), Target: pr.Repo, Pull: pr.Number}}
+	},
+})
+
+// slowTracker takes a while to answer, as GitHub does.
+type slowTracker struct{ *almanactest.FakeTracker }
+
+func (t slowTracker) Ask(ctx context.Context, key string, question effect.Question) error {
+	time.Sleep(50 * time.Millisecond)
+	return t.FakeTracker.Ask(ctx, key, question)
+}
 
 // fleet is the repositories a scan can see, each with one open pull request.
 type fleet struct{ repos []hostile.Slug }

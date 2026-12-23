@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/ivy/almanac/deliveries"
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/internal/pgtest"
+	"github.com/ivy/almanac/providers"
 )
 
 // syncBuffer is output written from more than one goroutine.
@@ -213,6 +215,27 @@ var _ = Describe("run", func() {
 			Expect(d.stderr.String()).To(ContainSubstring(`"mode":"dry-run","read_only":true`))
 			Expect(w.forge.Calls()).To(BeEmpty())
 			Expect(w.harness.Calls()).To(BeZero())
+		})
+
+		It("is the only one delivering while backfill runs beside it", func() {
+			setenv("ALMANAC_MODE", "live")
+			a := w.almanac(asking)
+			a.Setup = func(ctx context.Context, s app.Setting) (*providers.Set, error) {
+				set, err := w.setup(ctx, s)
+				return providers.Provide[effect.Tracker](set, slowTracker{w.tracker}), err
+			}
+			d := start(a)
+			healthy(address)
+			const pulls = 20
+			for i := range pulls {
+				logged(ctx, log, fmt.Sprintf("d%d", i), opened, pull(i+1))
+			}
+			Eventually(w.tracker.Calls).WithTimeout(10*time.Second).ShouldNot(BeEmpty(), "the daemon is asking")
+			Expect(execute(a, "backfill").code).To(Equal(0))
+
+			Eventually(w.tracker.Filed).WithTimeout(10 * time.Second).Should(HaveLen(pulls))
+			Expect(d.stop()).To(Equal(0))
+			Expect(w.tracker.Calls()).To(HaveLen(pulls), "each question was asked once")
 		})
 
 		It("refuses a port another process holds", func() {
