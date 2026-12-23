@@ -3,6 +3,9 @@ package postgres_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	. "github.com/onsi/ginkgo/v2"
@@ -41,6 +44,46 @@ var _ = Describe("The PostgreSQL store", Label("db"), func() {
 		Expect(err).To(HaveOccurred())
 
 		Expect(s.Admit(ctx, "t", "d1", queue("k", "1"))).To(Equal(store.Queued))
+	})
+
+	// Whatever Storable lets through, jsonb must take, or one crafted delivery stops the cursor.
+	It("takes everything Storable does, and holds the same value", func(ctx SpecContext) {
+		pool := migrated(ctx)
+		pieces := []string{
+			`\ud800`, `\uDBFF`, `\udc00`, `\uDFFF`, `\ud83d\ude00`, `\u0000`, `\u0041`, `\\`, `\"`, `\n`,
+			"u0000", "ud800", "a", "\xff", "\xf0\x9f\x98\x80", "\xf0\x9f", "\xed\xa0\x80", "\u007f",
+		}
+		numbers := []string{
+			"0", "-0", "0e999999", "0e-999999", "1", "1.5e3", "1e131071", "1e131072", "9.9e131071", "10e131071",
+			"0.001e131074", "0.001e131075", "1e-16383", "1e-16384", "0.1e-16382", "0.1e-16383", "1e999999",
+			"1e2147483648", "1e-2147483649", "-1e131072", "100e131069", "100e131070",
+		}
+		random := rand.New(rand.NewPCG(uint64(GinkgoRandomSeed()), 0))
+		text := func() string {
+			var b strings.Builder
+			for range random.IntN(6) {
+				b.WriteString(pieces[random.IntN(len(pieces))])
+			}
+			return `"` + b.String() + `"`
+		}
+		documents := []string{strings.Repeat("[", 5000) + strings.Repeat("]", 5000)}
+		for _, n := range numbers {
+			documents = append(documents, n)
+		}
+		for range 3000 {
+			documents = append(documents, fmt.Sprintf(`{%s: [%s, %s]}`, text(), text(), numbers[random.IntN(6)]))
+		}
+		for _, document := range documents {
+			stored, err := store.Storable(json.RawMessage(document))
+			if err != nil {
+				continue
+			}
+			var held string
+			Expect(pool.QueryRow(ctx, "SELECT $1::text::jsonb::text", string(stored)).Scan(&held)).To(Succeed(), "%q became %q", document, stored)
+			if len(document) < 1000 && !strings.Contains(document, "e13107") {
+				Expect(held).To(MatchJSON(stored), "%q", document)
+			}
+		}
 	})
 
 	It("is itself refused a second active run for a key", func(ctx SpecContext) {

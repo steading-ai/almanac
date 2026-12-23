@@ -24,6 +24,44 @@ var _ = Describe("Storable", func() {
 		Entry("no strings", `[1, true, null]`, `[1, true, null]`),
 	)
 
+	DescribeTable("replaces what is half of a character",
+		func(given, stored string) {
+			Expect(store.Storable(json.RawMessage(given))).To(BeEquivalentTo(stored))
+		},
+		Entry("a high surrogate at the end", `"a\ud800"`, `"a\ufffd"`),
+		Entry("a high surrogate before text", `"\uDBFFa"`, `"\ufffda"`),
+		Entry("a high surrogate before another escape", `"\ud800\n"`, `"\ufffd\n"`),
+		Entry("a high surrogate before an escape that is not a surrogate", `"\ud800\u0041"`, `"\ufffd\u0041"`),
+		Entry("a high surrogate before U+0000", `"\ud800\u0000"`, `"\ufffd\ufffd"`),
+		Entry("a high surrogate before a pair", `"\ud800\ud83d\ude00"`, `"\ufffd\ud83d\ude00"`),
+		Entry("a low surrogate alone", `"\udc00"`, `"\ufffd"`),
+		Entry("a pair the wrong way round", `"\ude00\ud83d"`, `"\ufffd\ufffd"`),
+		Entry("in a key", `{"\udfff": 1}`, `{"\ufffd": 1}`),
+		Entry("a byte that is not UTF-8", "\"a\xffb\"", "\"a\ufffdb\""),
+		Entry("a character cut short", "\"\xf0\x9f\x98\"", "\"\ufffd\ufffd\ufffd\""),
+		Entry("a pair is kept", `"\uD83D\uDE00"`, `"\uD83D\uDE00"`),
+		Entry("an escaped backslash before ud800", `"\\ud800"`, `"\\ud800"`),
+	)
+
+	DescribeTable("refuses a number PostgreSQL's numeric cannot hold",
+		func(given string, holds bool) {
+			_, err := store.Storable(json.RawMessage(given))
+			if holds {
+				Expect(err).NotTo(HaveOccurred())
+			} else {
+				Expect(err).To(MatchError(ContainSubstring("number")))
+			}
+		},
+		Entry("too large", `{"x": 1e999999}`, false),
+		Entry("too large, and negative", `[-1E+131072]`, false),
+		Entry("too small", `1e-999999`, false),
+		Entry("an exponent no integer holds", `1e99999999999999999999`, false),
+		Entry("the largest power of ten", `1e131071`, true),
+		Entry("the smallest", `1e-16383`, true),
+		Entry("zero", `[0, -0.0, 0e5]`, true),
+		Entry("in a string", `"1e999999"`, true),
+	)
+
 	It("refuses anything that is not JSON", func() {
 		for _, given := range []string{"", "{", "nope", `"\x"`} {
 			_, err := store.Storable(json.RawMessage(given))

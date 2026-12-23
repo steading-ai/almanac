@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -293,6 +294,23 @@ var _ = Describe("The daemon", Label("db"), func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(outcomes).To(ConsistOf(HaveField("Result", runtime.Ran)), "only the delivery a workflow handles runs")
 	})
+
+	DescribeTable("passes a delivery jsonb refuses, and takes the one after it",
+		func(from, to string, runs int) {
+			c := cursor("daemon")
+			rt := liveRuntime(ctx, url, "daemon", &almanactest.FakeForge{}, almanactest.Replying(okReply))
+			odd := bytes.Replace(pull(1), []byte(from), []byte(to), 1)
+			Expect(odd).NotTo(Equal(pull(1)))
+			logged(ctx, log, "d1", opened, odd)
+			logged(ctx, log, "d2", opened, pull(2))
+
+			Expect(c.CatchUp(ctx, app.Consume(rt, logger()))).To(Equal(2), "the cursor does not stop at it")
+			Expect(rt.Drain(ctx)).To(HaveLen(runs))
+		},
+		Entry("half of a surrogate pair in the title", `"Update"`, `"Update \ud800"`, 2),
+		Entry("a byte that is not UTF-8 in the title", `"Update"`, "\"Update \xff\"", 2),
+		Entry("a number past numeric's range, which no store can keep", `"number":1`, `"number":1,"x":1e999999`, 1),
+	)
 
 	It("a store that fails stops the cursor before the delivery, so it is read again", func() {
 		c := cursor("daemon")

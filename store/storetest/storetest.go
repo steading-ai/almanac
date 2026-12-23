@@ -541,7 +541,7 @@ func Conformance(fresh Fresh) {
 
 			gomega.Expect(st.DeliveryFailed(s.ctx, key, "down", 2)).To(gomega.Succeed())
 			gomega.Expect(s.undelivered(st)[0].Attempts).To(gomega.Equal(1))
-			gomega.Expect(st.DeliveryFailed(s.ctx, key, "down\x00again", 2)).To(gomega.Succeed())
+			gomega.Expect(st.DeliveryFailed(s.ctx, key, "down\x00again\xff", 2)).To(gomega.Succeed())
 			gomega.Expect(s.undelivered(st)).To(gomega.BeEmpty())
 			gomega.Expect(s.outbox(st, run.ID)[0].Status).To(gomega.Equal(store.Failed))
 		})
