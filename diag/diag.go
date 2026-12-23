@@ -37,6 +37,11 @@ const (
 	ForgeUnreachable Code = "almanac::forge::unreachable"
 	ForgeReadOnly    Code = "almanac::forge::read_only"
 	ForgePushRefused Code = "almanac::forge::push_refused"
+	BadName          Code = "almanac::scaffold::name"
+	AlreadyExists    Code = "almanac::scaffold::exists"
+	NoAlmanac        Code = "almanac::scaffold::not_an_almanac"
+	LibraryMissing   Code = "almanac::scaffold::library"
+	CannotWrite      Code = "almanac::scaffold::write"
 )
 
 // Codes lists every code, in the order explain documents them.
@@ -45,7 +50,7 @@ func Codes() []Code {
 		ConfigRead, ConfigParse, ConfigUnknownKey, ConfigSecret, ConfigEnvValue, ConfigEnvMissing,
 		ConfigListen, Usage, ProviderMissing, StoreFailed, InputUnreadable, InputInvalidJSON, InputNotAReport,
 		RuntimeStartup, UnknownCode, ScanFailed, ForgeRateLimited, ForgeRefused, ForgeUnreachable, ForgeReadOnly,
-		ForgePushRefused,
+		ForgePushRefused, BadName, AlreadyExists, NoAlmanac, LibraryMissing, CannotWrite,
 	}, modelCodes()...)
 }
 
@@ -316,5 +321,53 @@ func PushRefused(branch, reason string) *Error {
 		Code:    ForgePushRefused,
 		Message: fmt.Sprintf("push to %s refused: %s", branch, reason),
 		Help:    "a later run will read the branch again and decide afresh",
+	}
+}
+
+// ScaffoldName is a name for a new almanac, workflow, prompt or source that cannot be used.
+func ScaffoldName(given string) *Error {
+	return &Error{
+		Code:    BadName,
+		Message: fmt.Sprintf("%q cannot be a name", given),
+		Help:    "use lowercase letters and digits, starting with a letter, with hyphens between words, such as watch-things",
+	}
+}
+
+// ScaffoldExists is a file or directory the scaffold would have written over.
+func ScaffoldExists(path string) *Error {
+	return &Error{
+		Code:    AlreadyExists,
+		Message: path + " already exists",
+		Help:    "choose another name, or move what is there out of the way",
+	}
+}
+
+// NotAnAlmanac is a directory that generate cannot add to. Problem is what it lacks, and help
+// what to do about that.
+func NotAnAlmanac(problem, help string) *Error {
+	return &Error{
+		Code:    NoAlmanac,
+		Message: "not inside an almanac: " + problem,
+		Help:    help,
+	}
+}
+
+// NoLibrary is a clone of Almanac that a new almanac cannot build against.
+func NoLibrary(problem string, cause error) *Error {
+	return &Error{
+		Code:    LibraryMissing,
+		Message: problem,
+		Help:    "pass the root of a clone of Almanac with --library",
+		Cause:   cause,
+	}
+}
+
+// ScaffoldWrite is a file or directory the scaffold could not write.
+func ScaffoldWrite(path string, cause error) *Error {
+	return &Error{
+		Code:    CannotWrite,
+		Message: "cannot write " + path,
+		Help:    "check that the directory exists, that you may write to it, and that the disk has room",
+		Cause:   cause,
 	}
 }

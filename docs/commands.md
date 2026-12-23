@@ -37,6 +37,20 @@ Each almanac, such as `almanac-renovate`, has these. Put `--format json` first f
 
 Commands exit `0` on success and `1` on an error. `simulate` exits `0` when an event starts nothing, and says why.
 
+## The Go `almanac`
+
+The scaffolding command for Go almanacs, built from the root of a clone with `go build -o bin/ ./cmd/almanac`. It has the same name as the Rust one, so call it by its path while both are installed.
+
+| Command | What it does |
+|---|---|
+| `almanac new NAME [--library DIR]` | Creates an almanac in a new directory: a Go module that builds against a clone of Almanac by path. The clone is the one the command was built from, or `DIR`. |
+| `almanac generate workflow NAME` | Adds a workflow to the almanac in the current directory, with an event of its own, and registers it in `workflows/workflows.go`. |
+| `almanac generate prompt NAME` | Adds a prompt file, for an agent to load with `agent.LoadPrompt`. |
+| `almanac generate source NAME` | Adds an event type for a new source to the vocabulary, for any workflow to use. It is Go to edit by hand, where the Rust command writes a projection. |
+| `almanac explain CODE` | Prints the long form of an error. |
+
+A name is lowercase words joined by hyphens, such as `watch-things`. Nothing that exists is ever written over. The new module starts with the versions in the clone's own `go.mod` and `go.sum`, so it builds as it is; `go mod tidy` drops the ones it does not use.
+
 ## A Go almanac binary
 
 The Go rewrite ([ADR 3](adrs/0003-go-and-a-workflow-model.md)) builds each almanac binary on the `app` package, so every Go almanac has the same verbs. `--format json` may go anywhere on the line, and `--help` after a verb prints that verb's flags.

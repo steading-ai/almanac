@@ -1,0 +1,46 @@
+package workflows
+
+import (
+	"github.com/ivy/almanac/hostile"
+	"github.com/ivy/almanac/vocab"
+	"github.com/ivy/almanac/wire"
+
+	. "github.com/ivy/almanac/dsl"
+)
+
+// {{.Exported}}Received is the event {{.Kebab}} runs on. Text anyone else can write is a
+// hostile.Of[string], read with p.Text.
+type {{.Exported}}Received struct {
+	ID hostile.Slug `json:"id"`
+}
+
+// Kind is the kind of delivery the event is parsed from.
+func ({{.Exported}}Received) Kind() string { return "{{.Kebab}}.received" }
+
+// AlsoKinds is none.
+func ({{.Exported}}Received) AlsoKinds() []string { return nil }
+
+// Parse reads the event.
+func (e *{{.Exported}}Received) Parse(p *wire.Payload) {
+	e.ID = wire.Field[hostile.Slug](p, "/id")
+}
+
+// The event, and the facts read from it.
+var (
+	{{.Unexported}}Received = vocab.Event[{{.Exported}}Received](Vocabulary, "{{.Kebab}}.received",
+		"describe what happened")
+	{{.Unexported}}ID = Field[hostile.Slug](EventOf({{.Unexported}}Received), "id")
+)
+
+// {{.Exported}}Model is the workflow.
+var {{.Exported}}Model = Define("{{.Kebab}}",
+	Intent("Describe what this workflow is for."),
+	On({{.Unexported}}Received),
+	Key({{.Unexported}}ID),
+	May(Awaits),
+	Limits(PerHour(10)),
+
+	Decide("policy", "What should happen?",
+		Otherwise("undecided", "Nothing is decided yet", Await("a real policy")),
+	),
+)

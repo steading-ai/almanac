@@ -89,6 +89,7 @@ The `go-rewrite` branch rewrites Almanac in Go, with workflows written in a Go D
 - **The Renovate almanac** is `almanacs/renovate`: its vocabulary, registered in `renovate.Vocabulary`, and in `almanacs/renovate/wiring` its providers, set up from the environment `docs/configuration.md` lists. What a pull request claims leaves taint only by decoding into validated slugs with `hostile.DecodeClean`.
 - **Trackers:** `github.NewIssues` files work as GitHub issues, and `skift.NewTracker` as skift nodes, over Connect JSON on a unix socket or HTTP. The skift tracker makes the same key labels and request ids as `crates/skift`, so the two recognize each other's nodes.
 - **An almanac binary** is an `app.Almanac` (name, vocabulary, models, providers, its own verbs) whose `main` calls `Main()`. `app` holds the verbs, the daemon behind `run` and the deliveries consumer; `app/internal/almanac-demo` is a small one its specs run as a process.
+- **Scaffolding** is `cmd/almanac`, with its files in `cmd/almanac/templates/`. Its specs build what it makes, so a change to the DSL or `app` that breaks a new almanac fails `make go-test`.
 - **A worktree** needs `private/denylist.txt` copied from the main checkout, or `check-public` checks machine details only.
 
 ## Where to look first

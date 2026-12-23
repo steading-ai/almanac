@@ -1,0 +1,10 @@
+// Package prompts holds the agents' instructions, one Markdown file each.
+package prompts
+
+import "embed"
+
+// Files is every prompt, for agent.LoadPrompt. The pattern takes in this file too, so that the
+// package builds before there is a prompt.
+//
+//go:embed *
+var Files embed.FS

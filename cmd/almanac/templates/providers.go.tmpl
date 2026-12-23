@@ -1,0 +1,14 @@
+package main
+
+import (
+	"context"
+
+	"github.com/ivy/almanac/app"
+	"github.com/ivy/almanac/providers"
+)
+
+// setup makes what this almanac's workflows depend on: registries, clients and model harnesses.
+// Leave out one that is not configured, and check names what is missing.
+func setup(context.Context, app.Setting) (*providers.Set, error) {
+	return providers.New(), nil
+}

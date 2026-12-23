@@ -1,0 +1,17 @@
+// Package workflows holds this almanac's workflows and the vocabulary they are written in.
+package workflows
+
+import (
+	"github.com/ivy/almanac/model"
+	"github.com/ivy/almanac/vocab"
+)
+
+// Vocabulary holds every part the workflows are built from: events, observers, predicates and
+// agents.
+var Vocabulary = vocab.New()
+
+// Models are the workflows this almanac runs. `almanac generate workflow` adds to them, above
+// the marked line.
+var Models = []model.Workflow{
+	// almanac:register
+}
