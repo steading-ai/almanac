@@ -225,6 +225,47 @@ var _ = Describe("The daemon", Label("db"), func() {
 			Equal([]almanactest.Status{{On: held, State: effect.Success}}), "the delivery logged during the outage ran")
 	})
 
+	DescribeTable("finishes a run that met a database outage, without a restart or a second agent",
+		func(upBeforeTheRunEnds bool) {
+			proxy := newProxy(url)
+			DeferCleanup(proxy.close)
+			through, err := deliveries.Connect(ctx, proxy.url)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(through.Close)
+			c, err := through.Cursor(ctx, "daemon")
+			Expect(err).NotTo(HaveOccurred())
+			c.Poll = 100 * time.Millisecond
+
+			forge, gated := &almanactest.FakeForge{}, almanactest.Replying(okReply).Gated()
+			health := &app.Health{}
+			DeferCleanup(running(&app.Daemon{
+				Runtime: liveRuntime(ctx, proxy.url, "daemon", forge, gated),
+				Cursor:  c, Health: health, Logger: logger(), Grace: time.Second,
+				Backoff: app.Backoff{First: 50 * time.Millisecond, Longest: 200 * time.Millisecond},
+			}))
+			logged(ctx, log, "d1", opened, pull(1))
+			Eventually(gated.Calls).WithTimeout(10 * time.Second).Should(Equal(1))
+
+			proxy.down()
+			if upBeforeTheRunEnds {
+				proxy.up()
+			}
+			gated.Release()
+			if !upBeforeTheRunEnds {
+				Eventually(health.Healthy).WithTimeout(10*time.Second).Should(BeFalse(), "a run is waiting for the store")
+				Consistently(health.Healthy).Should(BeFalse(), "and still is")
+				proxy.up()
+			}
+
+			Eventually(forge.Statuses).WithTimeout(10*time.Second).Should(
+				Equal([]almanactest.Status{{On: held, State: effect.Success}}), "what the run decided was applied")
+			Eventually(health.Healthy).WithTimeout(10 * time.Second).Should(BeTrue())
+			Expect(gated.Calls()).To(Equal(1), "the agent's answer was kept, not paid for again")
+		},
+		Entry("still down when the run ended", false),
+		Entry("up again before the run ended", true),
+	)
+
 	It("is healthy once it follows the log again, though the store was still down when it asked", func() {
 		// The cursor and the runtime reach the database by ways of their own, so that while both
 		// are down only the daemon's own question of the store arrives at toStore.
