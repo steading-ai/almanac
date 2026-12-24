@@ -62,6 +62,8 @@ pub struct GithubClient {
     read_only: bool,
     retry: Retry,
     installation: Mutex<Option<Installation>>,
+    /// The account this client writes as, once GitHub has said.
+    identity: tokio::sync::OnceCell<String>,
 }
 
 #[derive(Serialize)]
@@ -121,6 +123,7 @@ impl GithubClient {
             read_only: false,
             retry: Retry::default(),
             installation: Mutex::default(),
+            identity: tokio::sync::OnceCell::new(),
         }
     }
 
@@ -286,6 +289,27 @@ impl GithubClient {
     pub async fn get(&self, path: &str) -> Result<Value, Error> {
         let response = self.request(Method::GET, path, None).await?;
         self.decoded(response, path).await
+    }
+
+    /// The account this client writes as: the owner of a token, or an App's bot. GitHub is asked
+    /// once, and the answer kept. An installation's token given as `Auth::Token` has no answer,
+    /// because GitHub does not say whose it is.
+    pub async fn login(&self) -> Result<&str, Error> {
+        let ask = || async {
+            let (path, login) = match self.auth {
+                Auth::Token(_) => ("/user", self.get("/user").await?["login"].clone()),
+                Auth::App { .. } => {
+                    let slug = self.get("/app").await?["slug"].clone();
+                    ("/app", slug.as_str().map(|s| format!("{s}[bot]")).into())
+                }
+            };
+            let login = login.as_str().map(str::to_string);
+            login.ok_or_else(|| Error::ForgeUnreachable {
+                action: path.to_string(),
+                reason: "GitHub's answer does not name the account".to_string(),
+            })
+        };
+        self.identity.get_or_try_init(ask).await.map(String::as_str)
     }
 
     /// The body as text, for logs.

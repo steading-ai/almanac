@@ -40,11 +40,13 @@ var _ = Describe("Shapes", func() {
 		sim.PullRequest(ctx, repo, number, "opened")
 
 		reads := map[string]string{
-			"/users/{username}/repos":                              "/users/owner/repos",
-			"/user/repos":                                          "/user/repos",
-			"/installation/repositories":                           "/installation/repositories",
-			"/repos/{owner}/{repo}":                                "/repos/" + repo,
-			"/repos/{owner}/{repo}/pulls":                          "/repos/" + repo + "/pulls",
+			"/users/{username}/repos":     "/users/owner/repos",
+			"/user":                       "/user",
+			"/app":                        "/app",
+			"/user/repos":                 "/user/repos",
+			"/installation/repositories":  "/installation/repositories",
+			"/repos/{owner}/{repo}":       "/repos/" + repo,
+			"/repos/{owner}/{repo}/pulls": "/repos/" + repo + "/pulls",
 			"/repos/{owner}/{repo}/pulls/{pull_number}":            fmt.Sprintf("/repos/%s/pulls/%d", repo, number),
 			"/repos/{owner}/{repo}/pulls/{pull_number}/commits":    fmt.Sprintf("/repos/%s/pulls/%d/commits", repo, number),
 			"/repos/{owner}/{repo}/commits/{ref}/check-suites":     "/repos/" + repo + "/commits/" + sha + "/check-suites",

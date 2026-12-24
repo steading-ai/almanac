@@ -402,6 +402,58 @@ async fn a_retry_after_a_crash_recognises_its_own_commit() {
 }
 
 #[tokio::test]
+async fn someone_elses_commit_does_not_pass_for_a_push_by_its_trailer() {
+    for message in [
+        "chore: mine\n\nAlmanac-Key: run-1:0",
+        "chore: mine, not Almanac-Key: run-1:0 at all",
+    ] {
+        let (sim, number) = scripted().await;
+        let push = push_of(&sim, number, BRANCH);
+        sim.move_branch(REPO, number, &"b".repeat(40), message);
+        let error = forge(&sim).push("run-1:0", &push).await.unwrap_err();
+        assert!(error.0.contains("moved"), "{}", error.0);
+    }
+}
+
+#[tokio::test]
+async fn a_key_that_starts_the_same_does_not_pass_for_a_push() {
+    let (sim, number) = scripted().await;
+    let push = push_of(&sim, number, BRANCH);
+    let f = forge(&sim);
+    f.push("run-1:10", &push).await.unwrap();
+    let error = f.push("run-1:1", &push).await.unwrap_err();
+    assert!(error.0.contains("moved"), "{}", error.0);
+}
+
+#[tokio::test]
+async fn an_app_asks_a_question_once_as_its_bot() {
+    let key = std::process::Command::new("openssl")
+        .args(["genrsa", "2048"])
+        .output()
+        .unwrap()
+        .stdout;
+    let (sim, number) = scripted().await;
+    let auth = Auth::App {
+        app_id: "1".to_string(),
+        private_key: String::from_utf8(key).unwrap(),
+        installation_id: 7,
+    };
+    let client = GithubClient::new(sim.base_url(), auth).retrying(quick());
+    let issues = github::tracker::GithubIssues::using(client);
+    let body = Untrusted::new("details".to_string());
+    let target: Slug = REPO.parse().unwrap();
+    for _ in 0..3 {
+        issues
+            .ask("run-1:0", &target, Some(number), "Why?", &body)
+            .await
+            .unwrap();
+    }
+    let writes = sim.writes();
+    let asked = writes.iter().filter(|w| w.path.ends_with("/comments"));
+    assert_eq!(asked.count(), 1);
+}
+
+#[tokio::test]
 async fn a_pull_requests_added_lines_are_read_from_its_diffs() {
     let sim = SimForge::start().await;
     sim.add_repo(Repo::public("owner/repo"));

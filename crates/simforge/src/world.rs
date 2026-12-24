@@ -186,6 +186,8 @@ pub struct World {
     pub target: Option<(String, String)>,
     /// Commit messages, by sha.
     pub commits: BTreeMap<String, String>,
+    /// The author and parent shas of each commit made through the API, by sha.
+    pub made: BTreeMap<String, (Value, Vec<String>)>,
     /// A gzipped tar of each repository's source, served for any commit.
     pub tarballs: BTreeMap<String, Vec<u8>>,
     /// Reads of a pull request still to answer with `mergeable: null`.
@@ -379,7 +381,8 @@ impl World {
     pub fn comment_json(&self, repo: &str, number: u64, body: &str) -> Value {
         let path = format!("/repos/{repo}/issues/{number}");
         json!({
-            "id": number, "node_id": "IC_1", "body": body, "user": null,
+            "id": number, "node_id": "IC_1", "body": body,
+            "user": self.user_json(crate::ACCOUNT),
             "url": self.url(&format!("{path}/comments/1")),
             "html_url": self.url(&format!("/{repo}/issues/{number}#issuecomment-1")),
             "issue_url": self.url(&path),
@@ -393,7 +396,7 @@ impl World {
         json!({
             "id": i.number, "node_id": "I_1", "number": i.number, "title": i.title,
             "body": i.body, "state": "open", "locked": false, "labels": labels,
-            "user": null, "assignee": null, "assignees": [], "milestone": null, "comments": 0,
+            "user": self.user_json(crate::ACCOUNT), "assignee": null, "assignees": [], "milestone": null, "comments": 0,
             "url": self.url(&path),
             "html_url": self.url(&format!("/{repo}/issues/{}", i.number)),
             "created_at": TIME, "updated_at": TIME, "closed_at": null,

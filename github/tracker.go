@@ -25,7 +25,9 @@ const label = "almanac"
 // (R-41).
 //
 // GitHub offers no idempotency key, so each issue and comment carries its key in a marker, and
-// nothing is sent, or sent again, without looking for that marker first ([Issues.once]).
+// nothing is sent, or sent again, without looking for that marker first ([Issues.once]). Anyone
+// can write a marker, so only one in an item the client's own account wrote counts. An almanac
+// that changes accounts therefore no longer recognises, or closes, what it filed before.
 type Issues struct {
 	client *Client
 	person string
@@ -79,24 +81,47 @@ func (t *Issues) Ask(ctx context.Context, key string, question effect.Question) 
 	return t.open(ctx, key, question.Target, question.Question, text, t.assignees())
 }
 
-// carries reports whether any item, an issue or a comment, was written under key.
-func carries(items []json.RawMessage, key string) bool {
-	for _, item := range items {
-		var found struct {
-			Body *string `json:"body"`
-		}
-		if json.Unmarshal(item, &found) == nil && found.Body != nil && carriesKey(*found.Body, key) {
-			return true
-		}
-	}
-	return false
+// written is what says who wrote an issue or a comment, and under which key.
+type written struct {
+	Body *string `json:"body"`
+	// User is nil when the account is gone.
+	User *struct {
+		Login string `json:"login"`
+	} `json:"user"`
 }
 
-// once posts body to path unless an item listed at listed was written under key already.
+// wrote reports whether Almanac wrote item under one of keys. It is an error, and not a no, when
+// GitHub does not say which account Almanac is: a no would post again on every attempt.
+func (t *Issues) wrote(ctx context.Context, item written, keys ...string) (bool, error) {
+	if item.Body == nil || item.User == nil || !slices.ContainsFunc(keys, func(key string) bool { return carriesKey(*item.Body, key) }) {
+		return false, nil
+	}
+	login, err := t.client.login(ctx)
+	return err == nil && item.User.Login == login, err
+}
+
+// wroteAny is wrote for any item of a list of issues or comments.
+func (t *Issues) wroteAny(ctx context.Context, items []json.RawMessage, key string) (bool, error) {
+	for _, raw := range items {
+		var item written
+		if json.Unmarshal(raw, &item) != nil {
+			continue
+		}
+		if ours, err := t.wrote(ctx, item, key); ours || err != nil {
+			return ours, err
+		}
+	}
+	return false, nil
+}
+
+// once posts body to path unless Almanac wrote an item listed at listed under key already.
 func (t *Issues) once(ctx context.Context, key, listed, path string, body any) error {
 	made := func(ctx context.Context) (bool, error) {
 		items, err := t.client.all(ctx, listed)
-		return carries(items, key), err
+		if err != nil {
+			return false, err
+		}
+		return t.wroteAny(ctx, items, key)
 	}
 	if found, err := made(ctx); found || err != nil {
 		return err
@@ -130,9 +155,9 @@ func (t *Issues) askOnPull(ctx context.Context, key string, question effect.Ques
 
 // issueEntry is what closing an issue reads of it.
 type issueEntry struct {
-	Number uint64  `json:"number"`
-	State  string  `json:"state"`
-	Body   *string `json:"body"`
+	written
+	Number uint64 `json:"number"`
+	State  string `json:"state"`
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
@@ -190,10 +215,14 @@ func (t *Issues) closes(ctx context.Context, closing effect.Closing) ([]issueEnt
 	var found []issueEntry
 	for _, item := range items {
 		var issue issueEntry
-		if json.Unmarshal(item, &issue) != nil || issue.isPull() || issue.Body == nil {
+		if json.Unmarshal(item, &issue) != nil || issue.isPull() {
 			continue
 		}
-		if slices.ContainsFunc(closing.Keys, func(key string) bool { return carriesKey(*issue.Body, key) }) {
+		ours, err := t.wrote(ctx, issue.written, closing.Keys...)
+		if err != nil {
+			return nil, err
+		}
+		if ours {
 			found = append(found, issue)
 		}
 	}

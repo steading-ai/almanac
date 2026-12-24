@@ -26,6 +26,13 @@ import (
 // Renovate is Renovate's login in the operator's repositories, the default pull request author.
 const Renovate = "ivy-s-renovate-bot[bot]"
 
+// Almanac is the login of the simulated App and of its installations, and of any token
+// AddUser does not give to someone else.
+const Almanac = "almanac[bot]"
+
+// installationTokenText is the token every App installation is given.
+const installationTokenText = "ghs_simulated"
+
 // Forge is a running simulated GitHub. Its methods are safe for concurrent use.
 type Forge struct {
 	server *httptest.Server
@@ -82,6 +89,13 @@ func (f *Forge) AddLabel(repo string, number int, label string) {
 	defer f.mu.Unlock()
 	p := f.world.mustPull(repo, number)
 	p.Labels = append(p.Labels, label)
+}
+
+// AddUser makes requests with token come from login, such as someone else who can comment.
+func (f *Forge) AddUser(token, login string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.world.logins[token] = login
 }
 
 // MoveBranch moves a pull request's branch to sha, as someone else's push would.

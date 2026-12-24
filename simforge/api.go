@@ -58,6 +58,8 @@ func (f *Forge) handler() http.Handler {
 	for pattern, handle := range routes {
 		mux.HandleFunc(pattern, handle)
 	}
+	mux.HandleFunc("GET /user", f.user)
+	mux.HandleFunc("GET /app", f.app)
 	return f.gatekeeper(mux)
 }
 
@@ -290,8 +292,39 @@ func (f *Forge) search(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, object{"total_count": len(items), "incomplete_results": false, "items": shown})
 }
 
+func bearer(r *http.Request) string {
+	return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+}
+
+// login is who a request comes from.
+func (w *world) login(r *http.Request) string {
+	if login, ok := w.logins[bearer(r)]; ok {
+		return login
+	}
+	return Almanac
+}
+
+// user is who a token belongs to. As on GitHub, an App's installation is refused: it is no user.
+func (f *Forge) user(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if bearer(r) == installationTokenText {
+		reply(w, http.StatusForbidden, object{"message": "Resource not accessible by integration"})
+		return
+	}
+	user := f.world.userJSON(f.world.login(r))
+	reply(w, http.StatusOK, user)
+}
+
+// app is the App a request signed as one comes from.
+func (f *Forge) app(w http.ResponseWriter, _ *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	reply(w, http.StatusOK, f.world.appJSON(strings.TrimSuffix(Almanac, "[bot]"), "Almanac", "owner"))
+}
+
 func installationToken(w http.ResponseWriter, _ *http.Request) {
-	reply(w, http.StatusCreated, object{"token": "ghs_simulated", "expires_at": "2099-01-01T00:00:00Z"})
+	reply(w, http.StatusCreated, object{"token": installationTokenText, "expires_at": "2099-01-01T00:00:00Z"})
 }
 
 func (f *Forge) repository(w http.ResponseWriter, r *http.Request) {
@@ -560,11 +593,6 @@ func unverified() object {
 
 func (f *Forge) createCommit(w http.ResponseWriter, r *http.Request) {
 	body := decode(r)
-	f.mu.Lock()
-	sha := f.world.nextSHA()
-	f.world.commits[sha] = str(body, "message")
-	f.world.parents[sha] = strs(body, "parents")
-	f.mu.Unlock()
 	who := object{"name": "almanac", "email": "almanac@localhost", "date": timestamp}
 	author, committer := any(who), any(who)
 	if a, ok := body["author"]; ok {
@@ -573,6 +601,12 @@ func (f *Forge) createCommit(w http.ResponseWriter, r *http.Request) {
 	if c, ok := body["committer"]; ok {
 		committer = c
 	}
+	f.mu.Lock()
+	sha := f.world.nextSHA()
+	f.world.commits[sha] = str(body, "message")
+	f.world.parents[sha] = strs(body, "parents")
+	f.world.authors[sha] = author
+	f.mu.Unlock()
 	reply(w, http.StatusCreated, object{
 		"sha": sha, "node_id": "C_1", "url": "/commits/" + sha, "html_url": "/commit/" + sha,
 		"author": author, "committer": committer,
@@ -591,10 +625,16 @@ func (f *Forge) commit(w http.ResponseWriter, r *http.Request) {
 		missing(w)
 		return
 	}
-	who := object{"name": "almanac", "email": "a@b", "date": timestamp}
+	who, ok := f.world.authors[sha]
+	if !ok {
+		who = object{"name": "someone", "email": "a@b", "date": timestamp}
+	}
 	reply(w, http.StatusOK, object{
 		"sha": sha, "node_id": "C_1", "url": "/commits/" + sha, "html_url": "/commit/" + sha,
-		"author": who, "committer": who, "message": message, "parents": []any{},
+		"author": who, "committer": who, "message": message,
+		"parents": list(f.world.parents[sha], func(parent string) any {
+			return object{"sha": parent, "url": "/commits/" + parent, "html_url": "/commit/" + parent}
+		}),
 		"tree":         object{"sha": "t", "url": "/tree"},
 		"verification": unverified(),
 	})
@@ -660,6 +700,7 @@ func (f *Forge) createIssue(w http.ResponseWriter, r *http.Request) {
 		title:  str(body, "title"),
 		body:   str(body, "body"),
 		labels: strs(body, "labels"),
+		author: f.world.login(r),
 	}
 	f.world.issues[name] = append(f.world.issues[name], i)
 	reply(w, http.StatusCreated, f.world.issueJSON(name, i))
@@ -676,7 +717,7 @@ func (f *Forge) issue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p := f.world.pull(name, n); p != nil {
-		served := f.world.issueJSON(name, issue{number: n, title: p.Title, labels: p.Labels})
+		served := f.world.issueJSON(name, issue{number: n, title: p.Title, labels: p.Labels, author: p.Author})
 		served["pull_request"] = object{"url": f.world.url(fmt.Sprintf("/repos/%s/pulls/%d", name, n))}
 		reply(w, http.StatusOK, served)
 		return
@@ -703,8 +744,8 @@ func (f *Forge) comments(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	name, n := fullName(r), number(r)
-	f.paged(w, r, "page", list(f.world.comments[thread{name, n}], func(body string) any {
-		return f.world.commentJSON(name, n, body)
+	f.paged(w, r, "page", list(f.world.comments[thread{name, n}], func(c comment) any {
+		return f.world.commentJSON(name, n, c)
 	}))
 }
 
@@ -713,9 +754,9 @@ func (f *Forge) createComment(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	name, n := fullName(r), number(r)
-	text := str(body, "body")
-	f.world.comments[thread{name, n}] = append(f.world.comments[thread{name, n}], text)
-	reply(w, http.StatusCreated, f.world.commentJSON(name, n, text))
+	said := comment{author: f.world.login(r), body: str(body, "body")}
+	f.world.comments[thread{name, n}] = append(f.world.comments[thread{name, n}], said)
+	reply(w, http.StatusCreated, f.world.commentJSON(name, n, said))
 }
 
 func (f *Forge) addAssignees(w http.ResponseWriter, r *http.Request) {
@@ -724,7 +765,7 @@ func (f *Forge) addAssignees(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	name, n := fullName(r), number(r)
 	f.world.assignees[thread{name, n}] = append(f.world.assignees[thread{name, n}], strs(body, "assignees")...)
-	reply(w, http.StatusCreated, f.world.issueJSON(name, issue{number: n}))
+	reply(w, http.StatusCreated, f.world.issueJSON(name, issue{number: n, author: Almanac}))
 }
 
 // deliveries lists webhook deliveries newest first, paged by cursor.
