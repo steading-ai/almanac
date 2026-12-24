@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/ivy/almanac/hostile"
 )
 
 const (
@@ -21,82 +23,87 @@ const (
 	longestCode = 32
 )
 
-// failure is why a call failed. It carries nothing the server or the transport said in free
-// text, since that can echo the request, and the request holds hostile text.
-type failure struct {
-	// status and code are set when skift answered with a Connect error, such as not_found.
-	status int
-	code   string
-	// unreachable is why there was no usable answer, when there was none.
-	unreachable string
+// Refusal is the HTTP status and Connect code, such as not_found, that skift refused a request
+// with. An error for a refusal wraps one, so errors.As finds it. It leaves out what skift said in
+// free text, since that can echo the request, and the request holds hostile text.
+type Refusal struct {
+	Status int
+	Code   string
 }
 
-func (f *failure) Error() string {
-	if f.unreachable != "" {
-		return "skift could not be reached: " + f.unreachable
-	}
-	return fmt.Sprintf("skift refused the request: HTTP %d, code `%s`", f.status, f.code)
+func (r *Refusal) Error() string {
+	return fmt.Sprintf("skift refused the request: HTTP %d, code `%s`", r.Status, r.Code)
 }
+
+// unreachable is why there was no usable answer. Like a Refusal, it repeats nothing the server
+// or the transport said.
+type unreachable string
+
+func (u unreachable) Error() string { return "skift could not be reached: " + string(u) }
 
 func isNotFound(err error) bool {
-	var f *failure
-	return errors.As(err, &f) && f.code == "not_found"
+	var refusal *Refusal
+	return errors.As(err, &refusal) && refusal.Code == "not_found"
 }
 
-// client speaks skift's Connect protocol, as JSON over unary POSTs. The messages are proto-JSON:
-// see proto/skift/v1/service.proto in https://github.com/steading-ai/skift.
-type client struct {
+// Client speaks skift's Connect protocol, as JSON over unary POSTs. The messages are proto-JSON:
+// see proto/skift/v1/service.proto in https://github.com/steading-ai/skift. A request may spell a
+// field either way proto-JSON allows, but skift's replies use the proto's own names, such as
+// next_page_token. It is safe for concurrent use.
+type Client struct {
 	http *http.Client
 	base string
 }
 
-func newClient(address string) *client {
+// NewClient is a client of the skift at address, its unix socket's path or its http:// or
+// https:// URL.
+func NewClient(address string) *Client {
 	if strings.HasPrefix(address, "http://") || strings.HasPrefix(address, "https://") {
-		return &client{http: &http.Client{Timeout: timeout}, base: strings.TrimRight(address, "/")}
+		return &Client{http: &http.Client{Timeout: timeout}, base: strings.TrimRight(address, "/")}
 	}
 	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "unix", address)
 	}
-	return &client{http: &http.Client{Timeout: timeout, Transport: &http.Transport{DialContext: dial}}, base: socketHost}
+	return &Client{http: &http.Client{Timeout: timeout, Transport: &http.Transport{DialContext: dial}}, base: socketHost}
 }
 
 // call sends request to method and decodes the reply into reply, unless it is nil. A failure
 // says what was being done, as action.
-func (c *client) call(ctx context.Context, action, method string, request, reply any) error {
+func (c *Client) call(ctx context.Context, action, method string, request, reply any) error {
 	if err := c.post(ctx, method, request, reply); err != nil {
 		return fmt.Errorf("%s: %w", action, err)
 	}
 	return nil
 }
 
-func (c *client) post(ctx context.Context, method string, request, reply any) error {
+func (c *Client) post(ctx context.Context, method string, request, reply any) error {
 	body, err := json.Marshal(request)
 	if err != nil {
 		return err
 	}
 	post, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/"+service+"/"+method, bytes.NewReader(body))
 	if err != nil {
-		return &failure{unreachable: "its address is not a URL or a socket path"}
+		return unreachable("its address is not a URL or a socket path")
 	}
 	post.Header.Set("Content-Type", "application/json")
 	post.Header.Set("Connect-Protocol-Version", "1")
 	response, err := c.http.Do(post)
 	if err != nil {
-		return &failure{unreachable: whyUnsent(err)}
+		return unreachable(whyUnsent(err))
 	}
 	defer func() { _ = response.Body.Close() }()
 	var answer json.RawMessage
 	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil {
-		return &failure{unreachable: "the reply was not JSON"}
+		return unreachable("the reply was not JSON")
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return &failure{status: response.StatusCode, code: codeIn(answer)}
+		return &Refusal{Status: response.StatusCode, Code: codeIn(answer)}
 	}
 	if reply == nil {
 		return nil
 	}
 	if err := json.Unmarshal(answer, reply); err != nil {
-		return &failure{unreachable: "the reply was not the JSON expected"}
+		return unreachable("the reply was not the JSON expected")
 	}
 	return nil
 }
@@ -125,4 +132,78 @@ func codeIn(answer json.RawMessage) string {
 		return "unknown"
 	}
 	return refusal.Code
+}
+
+// Status is where a node stands, as a [NodeFilter] names it. A node read back says open, done or
+// dropped.
+type Status string
+
+const (
+	Open    Status = "STATUS_OPEN"
+	Done    Status = "STATUS_DONE"
+	Dropped Status = "STATUS_DROPPED"
+)
+
+// View is how much of each node a listing returns.
+type View string
+
+const (
+	// Refs is a node's number, reference and status, and whether it is blocked, ready or claimed.
+	Refs View = "VIEW_REFS"
+	// Summary adds what choosing work needs, such as the title and labels.
+	Summary View = "VIEW_SUMMARY"
+	// Full is every field, the body included.
+	Full View = "VIEW_FULL"
+)
+
+// NodeFilter picks nodes. Every field narrows, and an empty one does not.
+type NodeFilter struct {
+	Projects []string `json:"projects,omitempty"`
+	// Labels are labels a node must all carry. AnyLabels are labels it must carry one of.
+	Labels    []string `json:"labels,omitempty"`
+	AnyLabels []string `json:"anyLabels,omitempty"`
+	Status    Status   `json:"status,omitempty"`
+}
+
+type listNodes struct {
+	Filter    NodeFilter `json:"filter"`
+	PageSize  int        `json:"pageSize,omitempty"`
+	PageToken string     `json:"pageToken,omitempty"`
+	View      View       `json:"view"`
+}
+
+type nodePage struct {
+	Nodes         []json.RawMessage `json:"nodes"`
+	NextPageToken string            `json:"next_page_token"`
+}
+
+// Nodes are the nodes filter picks, from every page. A page that fails fails the whole read, so
+// a caller never takes part of a listing for all of it. Naming a project skift does not have is
+// a [Refusal] with the code not_found.
+func (c *Client) Nodes(ctx context.Context, filter NodeFilter, view View) ([]hostile.Of[json.RawMessage], error) {
+	nodes, err := c.nodes(ctx, filter, view)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]hostile.Of[json.RawMessage], len(nodes))
+	for i, n := range nodes {
+		out[i] = hostile.New(n)
+	}
+	return out, nil
+}
+
+func (c *Client) nodes(ctx context.Context, filter NodeFilter, view View) ([]json.RawMessage, error) {
+	list := listNodes{Filter: filter, View: view}
+	var nodes []json.RawMessage
+	for {
+		var page nodePage
+		if err := c.call(ctx, "listing nodes", "ListNodes", list, &page); err != nil {
+			return nil, err
+		}
+		nodes = append(nodes, page.Nodes...)
+		if page.NextPageToken == "" {
+			return nodes, nil
+		}
+		list.PageToken = page.NextPageToken
+	}
 }

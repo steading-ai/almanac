@@ -1,5 +1,10 @@
-// Package skift is a [Tracker] that files work and questions as nodes in a skift graph. See
-// https://github.com/steading-ai/skift.
+// Package skift reaches a skift graph: a [Tracker] that files work and questions as its nodes, and
+// a [Client] that reads them. See https://github.com/steading-ai/skift.
+//
+// A node can quote text an attacker wrote, so reads return it hostile, as a
+// hostile.Of[json.RawMessage], which a caller reads with hostile.DecodeClean into a clean type or
+// keeps hostile with hostile.Decode. Writes are not exported. They happen only through Tracker,
+// which is how a workflow is kept to its effects.
 package skift
 
 import (
@@ -29,9 +34,8 @@ const (
 	// longestSlug is the longest slug skift accepts.
 	longestSlug = 100
 
-	// A request names a status one way, and a reply names it another.
-	openInRequest = "STATUS_OPEN"
-	openInReply   = "open"
+	// openInReply is how a reply names the status a request names Open.
+	openInReply = "open"
 )
 
 // Tracker is effect.Tracker on skift. File makes a task in the target's project. Ask makes the
@@ -42,13 +46,13 @@ const (
 // retry looks for that label first. Skift also dedupes on the request id, which covers an
 // identical retry. alreadyFiled is the one place to change when skift grows a key
 // (https://github.com/steading-ai/skift/issues/180).
-type Tracker struct{ client *client }
+type Tracker struct{ client *Client }
 
 var _ effect.Tracker = (*Tracker)(nil)
 
 // NewTracker is a tracker on the skift at address, its unix socket's path or its http:// or
 // https:// URL.
-func NewTracker(address string) *Tracker { return &Tracker{client: newClient(address)} }
+func NewTracker(address string) *Tracker { return &Tracker{client: NewClient(address)} }
 
 // File files a task whose body is quoted as inert text.
 func (t *Tracker) File(ctx context.Context, key string, issue effect.Issue) error {
@@ -112,26 +116,6 @@ type applyPatch struct {
 	RequestID string `json:"requestId"`
 	Project   string `json:"project"`
 	Ops       []op   `json:"ops"`
-}
-
-type nodeFilter struct {
-	Projects  []string `json:"projects"`
-	Labels    []string `json:"labels"`
-	AnyLabels []string `json:"anyLabels,omitempty"`
-	Status    string   `json:"status,omitempty"`
-}
-
-type listNodes struct {
-	Filter    nodeFilter `json:"filter"`
-	PageSize  int        `json:"pageSize,omitempty"`
-	PageToken string     `json:"pageToken,omitempty"`
-	View      string     `json:"view"`
-}
-
-// nodePage is a reply. Skift's replies use the proto's own field names, not proto-JSON's camel case.
-type nodePage struct {
-	Nodes         []node `json:"nodes"`
-	NextPageToken string `json:"next_page_token"`
 }
 
 // node is what closing a node reads of it. Proto-JSON writes an int64 as a string, and
@@ -209,9 +193,9 @@ func (t *Tracker) ensureProject(ctx context.Context, slug string) error {
 func (t *Tracker) alreadyFiled(ctx context.Context, slug, key string) (bool, error) {
 	var page nodePage
 	err := t.client.call(ctx, "listing nodes", "ListNodes", listNodes{
-		Filter:   nodeFilter{Projects: []string{slug}, Labels: []string{label, keyLabel(key)}},
+		Filter:   NodeFilter{Projects: []string{slug}, Labels: []string{label, keyLabel(key)}},
 		PageSize: 1,
-		View:     "VIEW_REFS",
+		View:     Refs,
 	}, &page)
 	return len(page.Nodes) > 0, err
 }
@@ -224,22 +208,21 @@ func (t *Tracker) closes(ctx context.Context, slug string, closing effect.Closin
 	if len(closing.Keys) == 0 {
 		return nil, nil
 	}
-	list := listNodes{Filter: nodeFilter{Projects: []string{slug}, Labels: []string{label}, Status: openInRequest}, View: "VIEW_REFS"}
+	filter := NodeFilter{Projects: []string{slug}, Labels: []string{label}, Status: Open}
 	for _, key := range closing.Keys {
-		list.Filter.AnyLabels = append(list.Filter.AnyLabels, keyLabel(key))
+		filter.AnyLabels = append(filter.AnyLabels, keyLabel(key))
 	}
-	var nodes []node
-	for {
-		var page nodePage
-		if err := t.client.call(ctx, "listing nodes", "ListNodes", list, &page); err != nil {
-			return nil, err
-		}
-		nodes = append(nodes, page.Nodes...)
-		if page.NextPageToken == "" {
-			return nodes, nil
-		}
-		list.PageToken = page.NextPageToken
+	listed, err := t.client.nodes(ctx, filter, Refs)
+	if err != nil {
+		return nil, err
 	}
+	nodes := make([]node, len(listed))
+	for i, raw := range listed {
+		if err := json.Unmarshal(raw, &nodes[i]); err != nil {
+			return nil, fmt.Errorf("listing nodes: %w", unreachable("the reply was not the JSON expected"))
+		}
+	}
+	return nodes, nil
 }
 
 func (t *Tracker) named(ctx context.Context, slug, name string) ([]node, error) {
@@ -250,7 +233,7 @@ func (t *Tracker) named(ctx context.Context, slug, name string) ([]node, error) 
 	var found struct {
 		Node node `json:"node"`
 	}
-	get := map[string]string{"project": slug, "node": fmt.Sprintf("#%d", number), "view": "VIEW_SUMMARY"}
+	get := map[string]string{"project": slug, "node": fmt.Sprintf("#%d", number), "view": string(Summary)}
 	if err := t.client.call(ctx, "reading the node", "GetNode", get, &found); err != nil {
 		return nil, err
 	}

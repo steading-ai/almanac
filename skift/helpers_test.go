@@ -67,6 +67,11 @@ func (f *fake) rpc(method string, request object) (int, object) {
 		f.projects = append(f.projects, request["slug"].(string))
 		return http.StatusOK, object{"project": object{"slug": request["slug"]}}
 	case "ListNodes":
+		for _, name := range request["filter"].(object)["projects"].([]any) {
+			if !slices.Contains(f.projects, name.(string)) {
+				return http.StatusNotFound, object{"code": "not_found", "message": "no project; " + echoed}
+			}
+		}
 		return http.StatusOK, f.list(request)
 	case "GetNode":
 		if n := f.node(request["node"]); n != nil {
