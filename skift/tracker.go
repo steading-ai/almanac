@@ -128,9 +128,10 @@ type listNodes struct {
 	View      string     `json:"view"`
 }
 
+// nodePage is a reply. Skift's replies use the proto's own field names, not proto-JSON's camel case.
 type nodePage struct {
 	Nodes         []node `json:"nodes"`
-	NextPageToken string `json:"nextPageToken"`
+	NextPageToken string `json:"next_page_token"`
 }
 
 // node is what closing a node reads of it. Proto-JSON writes an int64 as a string, and

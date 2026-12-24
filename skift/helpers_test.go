@@ -115,7 +115,7 @@ func (f *fake) list(request object) object {
 	if f.pageSize == 0 || len(matching) <= f.pageSize {
 		return object{"nodes": matching}
 	}
-	return object{"nodes": matching[:f.pageSize], "nextPageToken": fmt.Sprint(from + f.pageSize)}
+	return object{"nodes": matching[:f.pageSize], "next_page_token": fmt.Sprint(from + f.pageSize)}
 }
 
 // matches is skift's NodeFilter, for the fields the tracker sends: every one of labels, at least
