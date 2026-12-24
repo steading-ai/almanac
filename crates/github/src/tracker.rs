@@ -8,7 +8,9 @@ use serde_json::json;
 const LABEL: &str = "almanac";
 
 /// GitHub offers no idempotency key, so each issue carries its key in a marker and a retry
-/// looks for that marker first.
+/// looks for that marker first. Anyone can write a marker, so only one in an item the client's own
+/// account wrote counts. An almanac that changes accounts therefore no longer recognises, or
+/// closes, what it filed before.
 pub struct GithubIssues {
     client: GithubClient,
     person: Option<String>,
@@ -37,12 +39,30 @@ impl GithubIssues {
         person.map_or_else(String::new, |login| format!("@{login} "))
     }
 
-    async fn already_filed(&self, target: &Slug, marker: &str) -> Result<bool, StepError> {
-        let path = format!("/repos/{target}/issues?state=all&labels={LABEL}");
-        let issues = self.client.get_all(&path).await?;
-        let carries =
-            |issue: &serde_json::Value| issue["body"].as_str().is_some_and(|b| b.contains(marker));
-        Ok(issues.iter().any(carries))
+    /// The `items`, issues or comments, that Almanac wrote under one of `keys`. It is an error, and
+    /// not an empty answer, when GitHub does not say which account Almanac is: a no would post again
+    /// on every attempt.
+    async fn wrote(
+        &self,
+        mut items: Vec<serde_json::Value>,
+        keys: &[&str],
+    ) -> Result<Vec<serde_json::Value>, StepError> {
+        let markers: Vec<String> = keys.iter().map(|k| marker(k)).collect();
+        items.retain(|item| {
+            let body = item["body"].as_str().unwrap_or_default();
+            markers.iter().any(|m| body.contains(m.as_str()))
+        });
+        if items.is_empty() {
+            return Ok(items);
+        }
+        let login = self.client.login().await.map_err(|e| {
+            StepError(format!(
+                "cannot tell which account Almanac writes as, so it cannot tell its own issues and comments from anyone else's: use a GitHub App or a personal access token: {}",
+                StepError::from(e).0
+            ))
+        })?;
+        items.retain(|item| item["user"]["login"].as_str() == Some(login));
+        Ok(items)
     }
 
     async fn open(
@@ -53,10 +73,12 @@ impl GithubIssues {
         text: String,
         assignees: &[&str],
     ) -> Result<(), StepError> {
-        let marker = format!("<!-- almanac:{key} -->");
-        if self.already_filed(target, &marker).await? {
+        let path = format!("/repos/{target}/issues?state=all&labels={LABEL}");
+        let issues = self.client.get_all(&path).await?;
+        if !self.wrote(issues, &[key]).await?.is_empty() {
             return Ok(());
         }
+        let marker = marker(key);
         let issue = json!({
             "title": title,
             "body": format!("{text}\n\n{marker}\n"),
@@ -85,13 +107,11 @@ impl GithubIssues {
             self.client.post(&path, &assignees).await?;
         }
         let path = format!("{thread}/comments");
-        let marker = format!("<!-- almanac:{key} -->");
         let comments = self.client.get_all(&path).await?;
-        let carries =
-            |c: &serde_json::Value| c["body"].as_str().is_some_and(|b| b.contains(&marker));
-        if comments.iter().any(carries) {
+        if !self.wrote(comments, &[key]).await?.is_empty() {
             return Ok(());
         }
+        let marker = marker(key);
         let text = format!(
             "{}{question}\n\n{}\n\n{marker}\n",
             self.mention(),
@@ -145,15 +165,8 @@ impl GithubIssues {
             Resolving::Filed(keys) => {
                 let path = format!("/repos/{target}/issues?state=all&labels={LABEL}");
                 let issues = self.client.get_all(&path).await?;
-                let markers: Vec<String> = keys
-                    .iter()
-                    .map(|k| format!("<!-- almanac:{k} -->"))
-                    .collect();
-                let carries = |issue: &serde_json::Value| {
-                    let body = issue["body"].as_str().unwrap_or_default();
-                    markers.iter().any(|m| body.contains(m.as_str()))
-                };
-                Ok(issues.into_iter().filter(carries).collect())
+                let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+                self.wrote(issues, &keys).await
             }
         }
     }
@@ -177,12 +190,10 @@ impl GithubIssues {
         };
         let thread = format!("/repos/{target}/issues/{number}");
         let path = format!("{thread}/comments");
-        let marker = format!("<!-- almanac:{key} -->");
         let comments = self.client.get_all(&path).await?;
-        let carries =
-            |c: &serde_json::Value| c["body"].as_str().is_some_and(|b| b.contains(&marker));
-        if !comments.iter().any(carries) {
+        if self.wrote(comments, &[key]).await?.is_empty() {
             let shown = quoted(&Untrusted::new(evidence.to_string()))?;
+            let marker = marker(key);
             let text = format!("Closing on this evidence:\n\n{shown}\n\n{marker}\n");
             self.client.post(&path, &json!({"body": text})).await?;
         }
@@ -190,6 +201,11 @@ impl GithubIssues {
         self.client.patch(&thread, &closed).await?;
         Ok(())
     }
+}
+
+/// What an issue or comment written under `key` carries, unseen when rendered.
+fn marker(key: &str) -> String {
+    format!("<!-- almanac:{key} -->")
 }
 
 /// Shows tainted text as inert code. The fence outruns any backticks in the text, so the text

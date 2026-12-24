@@ -49,12 +49,23 @@ impl GithubForge {
         Self { client, author }
     }
 
+    /// Whether `head` is a commit this push made: by Almanac's author, on the commit the patch was
+    /// checked at, and ending in this key's trailer. Whoever can push to the branch can forge all
+    /// of that, and gains nothing: any commit of theirs already keeps this push out.
     async fn committed_already(&self, push: &Push, key: &str, head: &str) -> Result<bool, Error> {
         let path = format!("/repos/{}/git/commits/{head}", push.repo);
-        let commit = self.client.get(&path).await;
         // A commit we cannot read is not one we can claim, so it counts as someone else's.
-        let message = commit.map(|c| c["message"].as_str().unwrap_or_default().to_string());
-        Ok(message.is_ok_and(|m| m.contains(&trailer(key))))
+        let Ok(commit) = self.client.get(&path).await else {
+            return Ok(false);
+        };
+        let parents = commit["parents"].as_array().map_or(&[][..], Vec::as_slice);
+        let message = commit["message"].as_str().unwrap_or_default();
+        Ok(commit["author"]["name"] == json!(self.author.name)
+            && commit["author"]["email"] == json!(self.author.email)
+            && matches!(parents, [parent] if parent["sha"] == json!(push.base.to_string()))
+            && message
+                .trim_end_matches('\n')
+                .ends_with(&format!("\n{}", trailer(key))))
     }
 
     /// Verifies the target, or reports that this push already happened.
