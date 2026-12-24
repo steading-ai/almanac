@@ -15,6 +15,9 @@ use world::World;
 /// Renovate's login in the operator's repositories, used as the default author.
 pub const RENOVATE: &str = "ivy-s-renovate-bot[bot]";
 
+/// The account every token here belongs to, and so the author of all it posts.
+pub const ACCOUNT: &str = "almanac[bot]";
+
 #[derive(Clone)]
 pub struct SimForge {
     pub(crate) world: Arc<Mutex<World>>,

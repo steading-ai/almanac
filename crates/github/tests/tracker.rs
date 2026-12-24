@@ -9,8 +9,25 @@ fn target() -> Slug {
     "owner/repo".parse().unwrap()
 }
 
-async fn forge(existing: Value) -> MockServer {
+/// The account the tests' token belongs to.
+const ME: &str = "almanac-owner";
+
+fn by(login: &str, body: &str) -> Value {
+    json!({"user": {"login": login}, "body": body})
+}
+
+async fn knowing_me() -> MockServer {
     let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"login": ME})))
+        .mount(&server)
+        .await;
+    server
+}
+
+async fn forge(existing: Value) -> MockServer {
+    let server = knowing_me().await;
     Mock::given(method("GET"))
         .and(path("/repos/owner/repo/issues"))
         .respond_with(ResponseTemplate::new(200).set_body_json(existing))
@@ -55,7 +72,7 @@ async fn an_issue_carries_its_idempotency_key() {
 
 #[tokio::test]
 async fn a_retry_finds_the_issue_it_already_filed() {
-    let server = forge(json!([{"body": "text\n\n<!-- almanac:run-1:0 -->\n"}])).await;
+    let server = forge(json!([by(ME, "text\n\n<!-- almanac:run-1:0 -->\n")])).await;
     let issues = GithubIssues::new(server.uri(), "token");
     let body = Untrusted::new("details".to_string());
     issues
@@ -106,7 +123,7 @@ async fn a_refusal_is_an_error_so_the_effect_is_retried() {
 
 /// A forge with a pull request's comment thread, holding `existing`.
 async fn thread(existing: Value) -> MockServer {
-    let server = MockServer::start().await;
+    let server = knowing_me().await;
     Mock::given(method("GET"))
         .and(path("/repos/owner/repo/issues/7/comments"))
         .respond_with(ResponseTemplate::new(200).set_body_json(existing))
@@ -141,7 +158,7 @@ async fn a_question_about_a_pull_request_mentions_and_assigns_on_it() {
 
 #[tokio::test]
 async fn a_retry_still_assigns_and_does_not_comment_twice() {
-    let server = thread(json!([{"body": "text\n\n<!-- almanac:run-1:0 -->\n"}])).await;
+    let server = thread(json!([by(ME, "text\n\n<!-- almanac:run-1:0 -->\n")])).await;
     let issues = GithubIssues::new(server.uri(), "token").asking("person");
     let body = Untrusted::new("details".to_string());
     issues
@@ -242,8 +259,8 @@ async fn resolvable(issues: Value, comments: Value) -> MockServer {
 
 fn filed_issue(state: &str) -> Value {
     json!([
-        {"number": 3, "state": state, "body": "text\n\n<!-- almanac:run-1:0 -->\n"},
-        {"number": 4, "state": "open", "body": "text\n\n<!-- almanac:run-9:0 -->\n"}
+        {"number": 3, "state": state, "user": {"login": ME}, "body": "text\n\n<!-- almanac:run-1:0 -->\n"},
+        {"number": 4, "state": "open", "user": {"login": ME}, "body": "text\n\n<!-- almanac:run-9:0 -->\n"}
     ])
 }
 
@@ -287,7 +304,7 @@ async fn resolving_filed_work_comments_the_evidence_and_closes_only_that_issue()
 
 #[tokio::test]
 async fn a_retry_closes_without_commenting_twice() {
-    let comments = json!([{"body": "Closing\n\n<!-- almanac:run-2:0 -->\n"}]);
+    let comments = json!([by(ME, "Closing\n\n<!-- almanac:run-2:0 -->\n")]);
     let server = resolvable(filed_issue("open"), comments).await;
     let issues = GithubIssues::new(server.uri(), "token");
     issues
@@ -331,4 +348,95 @@ async fn a_named_issue_almanac_did_not_file_is_refused() {
         .unwrap_err();
     assert!(error.0.contains("no `almanac` label"), "{}", error.0);
     assert_eq!(writes(&server).await, vec![]);
+}
+
+// Run numbers count up, so anyone can work out the next keys, and anyone may comment on a public
+// repository.
+
+const FORGED: &str = "nice <!-- almanac:run-1:0 -->";
+
+#[tokio::test]
+async fn a_strangers_marker_does_not_stop_a_question() {
+    let server = thread(json!([by("stranger", FORGED), {"user": null, "body": FORGED}])).await;
+    let issues = GithubIssues::new(server.uri(), "token");
+    let body = Untrusted::new("details".to_string());
+    issues
+        .ask("run-1:0", &target(), Some(7), "Why?", &body)
+        .await
+        .unwrap();
+    assert_eq!(posted(&server).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_strangers_marker_does_not_stop_an_issue_being_filed() {
+    let server = forge(json!([by("stranger", FORGED)])).await;
+    let issues = GithubIssues::new(server.uri(), "token");
+    let body = Untrusted::new("details".to_string());
+    issues
+        .file("run-1:0", &target(), "Fix it", &body)
+        .await
+        .unwrap();
+    assert_eq!(posted(&server).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_strangers_marker_does_not_get_its_issue_closed() {
+    let mut theirs = by("stranger", FORGED);
+    theirs["number"] = json!(3);
+    theirs["state"] = json!("open");
+    let server = resolvable(json!([theirs]), json!([])).await;
+    let issues = GithubIssues::new(server.uri(), "token");
+    issues
+        .resolve("run-2:0", &target(), &filed(), "the check is ok")
+        .await
+        .unwrap();
+    assert_eq!(writes(&server).await, vec![]);
+}
+
+#[tokio::test]
+async fn a_strangers_marker_does_not_stop_the_evidence_being_given() {
+    let comments = json!([by("stranger", "<!-- almanac:run-2:0 -->")]);
+    let server = resolvable(filed_issue("open"), comments).await;
+    let issues = GithubIssues::new(server.uri(), "token");
+    issues
+        .resolve("run-2:0", &target(), &filed(), "the check is ok")
+        .await
+        .unwrap();
+    let methods: Vec<_> = writes(&server).await.into_iter().map(|w| w.0).collect();
+    assert_eq!(methods, ["POST", "PATCH"]);
+}
+
+/// Posting without knowing would post again on every attempt.
+#[tokio::test]
+async fn nothing_is_posted_while_github_does_not_say_who_almanac_is() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/user"))
+        .respond_with(ResponseTemplate::new(403))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"login": ME})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/owner/repo/issues/7/comments"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([by("stranger", FORGED)])))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    let issues = GithubIssues::new(server.uri(), "token");
+    let body = Untrusted::new("details".to_string());
+    let target = target();
+    let ask = || issues.ask("run-1:0", &target, Some(7), "Why?", &body);
+    let error = ask().await.unwrap_err();
+    assert!(error.0.contains("403"), "{}", error.0);
+    assert_eq!(posted(&server).await.len(), 0);
+    ask().await.unwrap();
+    assert_eq!(posted(&server).await.len(), 1);
 }

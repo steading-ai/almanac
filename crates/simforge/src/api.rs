@@ -21,6 +21,8 @@ const MAX_BODY: usize = 16 * 1024 * 1024;
 pub fn router(world: Shared) -> Router {
     Router::new()
         .route("/users/{owner}/repos", get(user_repos))
+        .route("/user", get(own_user))
+        .route("/app", get(own_app))
         .route("/user/repos", get(own_repos))
         .route("/installation/repositories", get(installation_repos))
         .route(
@@ -199,6 +201,15 @@ async fn user_repos(
     )
 }
 
+async fn own_user(State(world): State<Shared>) -> Response {
+    axum::Json(world.lock().unwrap().user_json(crate::ACCOUNT)).into_response()
+}
+
+/// Only what Almanac reads. An App writes as its slug with `[bot]` after it.
+async fn own_app() -> Response {
+    axum::Json(json!({"id": 1, "slug": crate::ACCOUNT.trim_end_matches("[bot]")})).into_response()
+}
+
 async fn own_repos(State(world): State<Shared>, Query(params): Params) -> Response {
     let world = world.lock().unwrap();
     let items = world.repos.values().map(|r| world.repo_json(r)).collect();
@@ -236,11 +247,14 @@ async fn commit(
     let Some(message) = world.commits.get(&sha) else {
         return missing();
     };
-    let who = json!({"name": "almanac", "email": "a@b", "date": "2026-11-05T12:00:00Z"});
+    let someone = json!({"name": "someone", "email": "a@b", "date": "2026-11-05T12:00:00Z"});
+    let (who, parents) = world.made.get(&sha).cloned().unwrap_or((someone, vec![]));
+    let parent = |sha: String| json!({"sha": sha, "url": "/c", "html_url": "/c"});
+    let parents: Vec<Value> = parents.into_iter().map(parent).collect();
     axum::Json(json!({
         "sha": sha, "node_id": "C_1", "url": format!("/commits/{sha}"),
         "html_url": format!("/commit/{sha}"), "author": who, "committer": who,
-        "message": message, "parents": [], "tree": {"sha": "t", "url": "/tree"},
+        "message": message, "parents": parents, "tree": {"sha": "t", "url": "/tree"},
         "verification": {"verified": false, "reason": "unsigned", "signature": null, "payload": null, "verified_at": null},
     }))
     .into_response()
@@ -520,6 +534,10 @@ async fn create_commit(
         let sha = world.next_sha();
         let message = request["message"].as_str().unwrap_or_default().to_string();
         world.commits.insert(sha.clone(), message);
+        let parents = request["parents"].as_array().into_iter().flatten();
+        let parents = parents.filter_map(|p| p.as_str().map(str::to_string));
+        let made = (request["author"].clone(), parents.collect());
+        world.made.insert(sha.clone(), made);
         sha
     };
     let who =
