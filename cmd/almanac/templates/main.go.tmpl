@@ -1,0 +1,19 @@
+// Command {{.Kebab}} is an almanac. Its verbs, such as synth, check and simulate, are the ones
+// every almanac has: run it with --help.
+package main
+
+import (
+	"github.com/ivy/almanac/app"
+
+	"{{.Kebab}}/workflows"
+)
+
+func main() {
+	app.Almanac{
+		// The almanac keeps its rows in the database under this name.
+		Name:       "{{.Kebab}}",
+		Vocabulary: workflows.Vocabulary,
+		Models:     workflows.Models,
+		Setup:      setup,
+	}.Main()
+}

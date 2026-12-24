@@ -1,0 +1,32 @@
+package workflows
+
+import (
+	"github.com/ivy/almanac/hostile"
+	"github.com/ivy/almanac/vocab"
+	"github.com/ivy/almanac/wire"
+)
+
+// {{.Exported}}Event is an event from {{.Kebab}}. Hold only what a workflow needs. A field is a
+// validated type, such as hostile.Slug or hostile.Sha, or it is hostile.
+type {{.Exported}}Event struct {
+	ID    hostile.Slug       `json:"id"`
+	Repo  hostile.Slug       `json:"repo"`
+	Title hostile.Of[string] `json:"title"`
+}
+
+// Kind is the kind of delivery the event is parsed from.
+func ({{.Exported}}Event) Kind() string { return "{{.Kebab}}.event" }
+
+// AlsoKinds is none.
+func ({{.Exported}}Event) AlsoKinds() []string { return nil }
+
+// Parse reads the event. Each path is a JSON pointer into the payload.
+func (e *{{.Exported}}Event) Parse(p *wire.Payload) {
+	e.ID = wire.Field[hostile.Slug](p, "/id")
+	e.Repo = wire.Field[hostile.Slug](p, "/repository/full_name")
+	e.Title = p.Text("/title")
+}
+
+// {{.Exported}}Arrived is the event as workflows name it: On({{.Exported}}Arrived).
+var {{.Exported}}Arrived = vocab.Event[{{.Exported}}Event](Vocabulary, "{{.Kebab}}.event",
+	"describe what happened")

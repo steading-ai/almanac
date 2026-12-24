@@ -13,6 +13,8 @@ DB_TESTS := binary(store_postgres) or binary(workflows_on_postgres) or binary(br
 SANDBOX_TESTS := binary(podman) or binary(real_cli)
 SLOW_TESTS := $(DB_TESTS) or $(SANDBOX_TESTS) or binary(scaffold)
 
+# Go rewrite targets (docs/adrs/0003-go-and-a-workflow-model.md) are go-*.
+.PHONY: go-build go-lint go-test go-test-db go-test-sandbox go-test-e2e go-check go-generate
 .PHONY: all build package test test-db test-sandbox test-e2e test-scaffold test-fast lint fmt generate generated sqlx-prepare check-public verify-units check-isolated-demo check clean
 
 all: build
@@ -91,6 +93,54 @@ check-isolated-demo:
 	cargo fmt --manifest-path contrib/isolated-demo/Cargo.toml --check
 	cargo clippy --manifest-path contrib/isolated-demo/Cargo.toml --all-targets --locked -- -D warnings
 	cargo test --manifest-path contrib/isolated-demo/Cargo.toml --locked
+
+# ---- Go rewrite ------------------------------------------------------------
+# Specs are Ginkgo. Labels pick the slower suites: db needs PostgreSQL through
+# podman, sandbox needs podman and the claude CLI, e2e runs the binaries.
+GO_VERSION_PKG := github.com/ivy/almanac/version
+GO_LDFLAGS := -X $(GO_VERSION_PKG).Version=$(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+GINKGO := ginkgo -r -p --randomize-all --fail-on-pending --keep-going --silence-skips --no-color --skip-package=target,crates,xtask,spikes,contrib,testdata
+
+go-build:
+	go build -ldflags "$(GO_LDFLAGS)" ./...
+
+go-generate:
+	go generate ./...
+
+# GitHub's events are generated from github/events/projection.toml. go-lint fails if the
+# committed events.go is not what the generator writes now.
+EVENTGEN := go run ./tools/eventgen -spec specs/github/api.github.com.json -projection github/events/projection.toml -out github/events/events.go
+
+# Generated queries must match their SQL (sqlc diff), and generated events their
+# projection. hostilevet is the taint analyzer; it is built and run once it exists.
+go-lint:
+	@for config in $$(git ls-files '*sqlc.yaml'); do sqlc diff -f $$config || { echo "$$config: generated queries are stale; run make go-generate" >&2; exit 1; }; done
+	$(EVENTGEN) -check
+	go vet ./...
+	golangci-lint run ./...
+	@if [ -d tools/hostilevet ]; then go build -o bin/hostilevet ./tools/hostilevet && go vet -vettool=$(CURDIR)/bin/hostilevet ./...; fi
+
+# hostilevet's specs load packages with the module proxy off, so every module must be here first.
+go-test:
+	go mod download
+	$(GINKGO) --label-filter='!db && !sandbox && !e2e'
+
+go-test-db:
+	$(GINKGO) --label-filter='db'
+
+go-test-sandbox:
+	podman build -q -t localhost/almanac-fixer:test images/fixer
+	$(GINKGO) --label-filter='sandbox'
+
+# The broker and almanac-renovate binaries as processes, on PostgreSQL, with the real claude
+# CLI against a stub model and Podman. The specs build the binaries; the sandbox image is built
+# here, as for go-test-sandbox.
+go-test-e2e:
+	podman build -q -t localhost/almanac-fixer:test images/fixer
+	$(GINKGO) --label-filter='e2e'
+
+# The Go gate. A Go change is not done until this passes, and `check` still does.
+go-check: go-lint go-test go-test-db go-test-sandbox go-test-e2e check-public
 
 # The gate. A change is not done until this passes.
 check: lint generated test test-db test-sandbox test-e2e test-scaffold check-public verify-units check-isolated-demo

@@ -73,6 +73,25 @@ This repository is public, and everything pushed to it stays public.
 - Comments explain this code, not upstream libraries. Link upstream docs instead.
 - Prose in Markdown is one line per paragraph.
 
+## Go rewrite
+
+The `go-rewrite` branch rewrites Almanac in Go, with workflows written in a Go DSL that builds a checked model. [ADR 3](docs/adrs/0003-go-and-a-workflow-model.md) is the design. Until the [cutover](docs/cutover.md) the Rust implementation stays in the tree, unchanged and still gated by `make check`.
+
+- **Set up:** `mise install` adds Go, `golangci-lint`, `ginkgo` and `sqlc`.
+- **The Go gate:** `make go-check` runs `go-lint`, `go-test`, `go-test-db`, `go-test-sandbox`, `go-test-e2e` and `check-public`. `.github/workflows/go.yml` runs the same on every pull request. Run one suite at a time in a checkout: each builds its specs there, and two at once delete each other's.
+- **Queries:** `store/postgres` writes its SQL in `queries.sql` and generates `internal/queries` with `sqlc`. `make go-generate` regenerates it, and `make go-lint` fails while it is stale.
+- **Specs** are Ginkgo and Gomega. `testing` appears only in `*_suite_test.go`. A spec needing PostgreSQL carries the `db` label, one needing Podman or the `claude` CLI the `sandbox` label, the end-to-end suite `e2e`.
+- **Processes:** only `sandbox/podman` and `harness/claude` may import `os/exec`.
+- **Safety rules:** [docs/safety-rules.md](docs/safety-rules.md) says what each compile-fail case in `crates/fails/tests/ui/` became in Go and which spec proves it. A spec fails while a case has no row.
+- **Taint:** `tools/hostilevet` runs in `make go-lint`. Only the packages its `boundaries` list names may import `hostile/reveal`; adding one is a reviewed change.
+- **GitHub's events** are generated from `github/events/projection.toml` by `tools/eventgen`. Run `make go-generate` after changing the projection, and commit `github/events/events.go`: `make go-lint` fails while it is stale.
+- **Workflows** are models (`model/`) of parts registered in a vocabulary (`vocab/`), written with the DSL (`dsl/`) and refused or accepted by `check/`. A workflow's spec runs `check.Check` on it. Its model errors have pages in `docs/errors-go/` until the cutover. `engine.New(vocabulary, model)` runs one as a `workflow.Registered`.
+- **The Renovate almanac** is `almanacs/renovate`: its vocabulary, registered in `renovate.Vocabulary`, and in `almanacs/renovate/wiring` its providers, set up from the environment `docs/configuration.md` lists. What a pull request claims leaves taint only by decoding into validated slugs with `hostile.DecodeClean`.
+- **Trackers:** `github.NewIssues` files work as GitHub issues, and `skift.NewTracker` as skift nodes, over Connect JSON on a unix socket or HTTP. The skift tracker makes the same key labels and request ids as `crates/skift`, so the two recognize each other's nodes.
+- **An almanac binary** is an `app.Almanac` (name, vocabulary, models, providers, its own verbs) whose `main` calls `Main()`. `app` holds the verbs, the daemon behind `run` and the deliveries consumer; `app/internal/almanac-demo` is a small one its specs run as a process.
+- **Scaffolding** is `cmd/almanac`, with its files in `cmd/almanac/templates/`. Its specs build what it makes, so a change to the DSL or `app` that breaks a new almanac fails `make go-test`.
+- **A worktree** needs `private/denylist.txt` copied from the main checkout, or `check-public` checks machine details only.
+
 ## Where to look first
 
 - `almanacs/renovate/src/workflows/build_failures.rs`: what authoring looks like.

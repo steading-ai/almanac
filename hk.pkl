@@ -9,12 +9,23 @@ local secrets = new Step {
 hooks {
   ["pre-commit"] {
     fix = false
-    stash = "git"
+    // A patch file, not `git stash`: worktrees share one stash stack, and parallel commits
+    // in separate worktrees would otherwise restore each other's changes.
+    stash = "patch-file"
     steps {
       ["gitleaks"] = secrets
       ["lint"] {
         glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "Makefile")
         check = "make lint"
+      }
+      ["go-lint"] {
+        glob = List("**/*.go", "go.mod", "go.sum", ".golangci.yml")
+        check = "make go-lint"
+      }
+      ["go-test"] {
+        glob = List("**/*.go", "go.mod", "go.sum")
+        check = "make go-test"
+        depends = "go-lint"
       }
       ["test-fast"] {
         glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "Makefile")
