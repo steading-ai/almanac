@@ -40,6 +40,40 @@ var _ = Describe("hostilevet", func() {
 		analysistest.Run(GinkgoT(), testdata, taint.Analyzer, "github.com/ivy/almanac/hostile/...")
 	})
 
+	Describe("packages another module declares", func() {
+		declare := func(flag, packages string) {
+			GinkgoHelper()
+			Expect(taint.Analyzer.Flags.Set(flag, packages)).To(Succeed())
+			DeferCleanup(taint.Analyzer.Flags.Set, flag, "")
+		}
+
+		It("lets a declared boundary reveal hostile text, and nothing else", func() {
+			declare("boundaries", "example.com/cases/declared/pager")
+			analysistest.Run(GinkgoT(), testdata, taint.Analyzer, "example.com/cases/declared/pager")
+			Expect(taint.MayReveal("example.com/cases/declared/pager/inner")).To(BeFalse())
+		})
+
+		It("lets a tracker in a declared wrapper pass on what it was given, and nothing else", func() {
+			declare("wrappers", "example.com/cases/other,example.com/cases/declared/wrapper")
+			analysistest.Run(GinkgoT(), testdata, taint.Analyzer, "example.com/cases/declared/wrapper")
+		})
+
+		It("reports a tracker that wraps another in a package nobody declared", func() {
+			analysistest.Run(GinkgoT(), testdata, taint.Analyzer, "example.com/cases/declared/undeclared")
+		})
+
+		DescribeTable("refuses a declaration",
+			func(packages, why string) {
+				for _, flag := range []string{"boundaries", "wrappers"} {
+					Expect(taint.Analyzer.Flags.Set(flag, packages)).To(MatchError(ContainSubstring(why)))
+					Expect(taint.Analyzer.Flags.Set(flag, "")).To(Succeed())
+				}
+			},
+			Entry("of one of almanac's own packages", "example.com/mine,github.com/ivy/almanac/workflow", "one of almanac's own packages"),
+			Entry("with an empty path", "example.com/mine,", "an empty import path"),
+		)
+	})
+
 	It("lets only the listed boundaries reveal hostile text", func() {
 		Expect(taint.MayReveal("github.com/ivy/almanac/github")).To(BeTrue())
 		Expect(taint.MayReveal("github.com/ivy/almanac/patch")).To(BeTrue())

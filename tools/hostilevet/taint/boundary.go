@@ -14,6 +14,7 @@ import (
 
 // boundaries are the packages that may import hostile/reveal, because they hand hostile text
 // to something outside Almanac. Each is here for a reason, and adding one is a reviewed change.
+// Another module names its own with -hostilevet.boundaries.
 var boundaries = []string{
 	// Checks an agent's patch against the patch policy, which reads paths and contents.
 	"github.com/ivy/almanac/patch",
@@ -25,7 +26,7 @@ var boundaries = []string{
 
 // mayReveal reports whether the package at path may import hostile/reveal.
 func mayReveal(path string) bool {
-	return slices.Contains(boundaries, strings.TrimSuffix(path, "_test"))
+	return slices.Contains(boundaries, strings.TrimSuffix(path, "_test")) || declaredBoundaries.has(path)
 }
 
 // tag is the JSON key package hostile stores a hostile value under.
@@ -43,7 +44,7 @@ func checkBoundaries(pass *analysis.Pass, root inspector.Cursor) {
 		case *ast.ImportSpec:
 			path, err := strconv.Unquote(node.Path.Value)
 			if err == nil && path == revealPath && !mayReveal(pass.Pkg.Path()) {
-				pass.Reportf(node.Pos(), "only the boundary packages tools/hostilevet lists may import hostile/reveal: narrow the value with hostile.Narrow or hostile.Classify instead")
+				pass.Reportf(node.Pos(), "only a boundary package may import hostile/reveal: narrow the value with hostile.Narrow or hostile.Classify instead")
 			}
 		case *ast.BasicLit, *ast.BinaryExpr:
 			if value := pass.TypesInfo.Types[node.(ast.Expr)].Value; mentionsTag(value) && !partOfTagged(pass, cursor) {
