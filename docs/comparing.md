@@ -1,6 +1,6 @@
 # Compare the Go and Rust versions
 
-The Go `almanac-renovate` ([ADR 3](adrs/0003-go-and-a-workflow-model.md)) runs read-only beside the Rust one before a cutover. Two verbs set its decisions beside the Rust version's for the same pull requests:
+The Go `almanac-renovate` ([ADR 3](adrs/0003-go-and-a-workflow-model.md)) runs read-only beside the Rust one before a [cutover](cutover.md). Two verbs set its decisions beside the Rust version's for the same pull requests:
 
 - `compare` puts the two reports' states side by side.
 - `compare-effects` puts what the Go version would do beside what the Rust version did.

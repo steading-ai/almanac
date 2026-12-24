@@ -75,7 +75,7 @@ This repository is public, and everything pushed to it stays public.
 
 ## Go rewrite
 
-The `go-rewrite` branch rewrites Almanac in Go, with workflows written in a Go DSL that builds a checked model. [ADR 3](docs/adrs/0003-go-and-a-workflow-model.md) is the design. Until the cutover the Rust implementation stays in the tree, unchanged and still gated by `make check`.
+The `go-rewrite` branch rewrites Almanac in Go, with workflows written in a Go DSL that builds a checked model. [ADR 3](docs/adrs/0003-go-and-a-workflow-model.md) is the design. Until the [cutover](docs/cutover.md) the Rust implementation stays in the tree, unchanged and still gated by `make check`.
 
 - **Set up:** `mise install` adds Go, `golangci-lint`, `ginkgo` and `sqlc`.
 - **The Go gate:** `make go-check` runs `go-lint`, `go-test`, `go-test-db`, `go-test-sandbox`, `go-test-e2e` and `check-public`. `.github/workflows/go.yml` runs the same on every pull request. Run one suite at a time in a checkout: each builds its specs there, and two at once delete each other's.

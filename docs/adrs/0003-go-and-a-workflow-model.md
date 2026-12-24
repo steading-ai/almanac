@@ -53,7 +53,7 @@ Effects are applied only in `live` mode. A dry run stores effects as `would-appl
 
 ### What runs beside the Rust Almanac
 
-The Go binaries take their own ports (`127.0.0.1:8789` for the broker, `127.0.0.1:8790` for the daemon's health) and their own database, so both can be installed at once. Until the operator decides on a cutover, the Go almanac runs read-only, from scans, and acts on nothing. `compare` puts its report beside the Rust report for the same pull requests.
+The Go binaries take their own ports (`127.0.0.1:8789` for the broker, `127.0.0.1:8790` for the daemon's health) and their own database, so both can be installed at once. Until the operator decides on a cutover, the Go almanac runs read-only, from scans, and acts on nothing. `compare` puts its report beside the Rust report for the same pull requests. [Switch from the Rust almanac to the Go one](../cutover.md) has the steps.
 
 ### Processes
 
