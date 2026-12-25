@@ -56,17 +56,44 @@ func checkWrites(pass *analysis.Pass, root inspector.Cursor) {
 	}
 }
 
-// passesOn reports whether the use of a tracker's writer at cursor is inside a declared
-// wrapper's own tracker method.
+// passesOn reports whether the use of a tracker's writer at cursor is a call inside one of the
+// three methods of a tracker in a declared wrapper. Only the call is allowed: a method kept as a
+// value could be called by something other than the runtime.
 func passesOn(pass *analysis.Pass, cursor inspector.Cursor, method *types.Func) bool {
 	if !declaredWrappers.has(pass.Pkg.Path()) || !slices.Contains(trackerWriters, method.Name()) {
 		return false
 	}
+	if call, ok := cursor.Parent().Node().(*ast.CallExpr); !ok || call.Fun != cursor.Node() {
+		return false
+	}
 	for outer := range cursor.Enclosing((*ast.FuncDecl)(nil)) {
 		within, ok := pass.TypesInfo.Defs[outer.Node().(*ast.FuncDecl).Name].(*types.Func)
-		return ok && slices.Contains(trackerWriters, within.Name()) && isWriter(within)
+		return ok && slices.Contains(trackerWriters, within.Name()) && isWriter(within) && onTracker(within)
 	}
 	return false
+}
+
+// onTracker reports whether method's receiver is an effect.Tracker. The runtime is all that
+// calls a tracker's methods, but a File on any other type is anybody's to call.
+func onTracker(method *types.Func) bool {
+	params := method.Signature().Params()
+	last, ok := types.Unalias(params.At(params.Len() - 1).Type()).(*types.Named)
+	if !ok || last.Obj().Pkg() == nil || last.Obj().Pkg().Path() != effectPath {
+		return false
+	}
+	tracker, ok := last.Obj().Pkg().Scope().Lookup("Tracker").(*types.TypeName)
+	if !ok {
+		return false
+	}
+	iface, ok := tracker.Type().Underlying().(*types.Interface)
+	if !ok {
+		return false
+	}
+	receiver := method.Signature().Recv().Type()
+	if _, pointer := types.Unalias(receiver).(*types.Pointer); !pointer {
+		receiver = types.NewPointer(receiver)
+	}
+	return types.Implements(receiver, iface)
 }
 
 func isWriter(method *types.Func) bool {

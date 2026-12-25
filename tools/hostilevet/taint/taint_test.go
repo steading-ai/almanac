@@ -58,6 +58,11 @@ var _ = Describe("hostilevet", func() {
 			analysistest.Run(GinkgoT(), testdata, taint.Analyzer, "example.com/cases/declared/wrapper")
 		})
 
+		It("does not extend a declaration to a package whose name ends in _test", func() {
+			declare("boundaries", "example.com/cases/declared/pager")
+			analysistest.Run(GinkgoT(), testdata, taint.Analyzer, "example.com/cases/declared/pager_test")
+		})
+
 		It("reports a tracker that wraps another in a package nobody declared", func() {
 			analysistest.Run(GinkgoT(), testdata, taint.Analyzer, "example.com/cases/declared/undeclared")
 		})

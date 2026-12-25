@@ -19,7 +19,7 @@ go vet -vettool=bin/hostilevet \
 ```
 
 - A **boundary** may import `hostile/reveal`. Every other rule still applies to it.
-- A **wrapper** holds an `effect.Tracker` that passes work on. Inside that tracker's own `File`, `Ask` and `Resolve`, it may call another tracker's. Only the runtime calls the outer method, so what it is given is what a run decided. The rest of the package may not write, and no declaration allows `Push` or `Attest`.
+- A **wrapper** holds an `effect.Tracker` that passes work on. Inside that tracker's own `File`, `Ask` and `Resolve`, it may call another tracker's. The type has to implement `effect.Tracker`, and it has to call the method, not keep it as a value. Only the runtime calls the outer method, so what it is given is what a run decided. The rest of the package may not write, and no declaration allows `Push` or `Attest`.
 
 Packages match by whole import path, so a declaration does not cover the packages under it. Almanac's own packages are refused: the lists in `tools/hostilevet/taint` are still the only way to change what they may do. The flags belong in the script or CI job that runs the check, where adding a package is a reviewed change.
 
@@ -32,4 +32,4 @@ Packages match by whole import path, so a declaration does not cover the package
 
 ## Consequences
 
-`hostilevet` does not check what a wrapper passes on. One could file something other than what it was given, or file it somewhere else. Declaring a package accepts that, so its review should read those three methods.
+`hostilevet` does not check what a wrapper passes on. One could file something other than what it was given, or file it somewhere else. Declaring a package accepts that, so its review should read those three methods. It also does not follow a function: a closure that writes, built in one of them and kept, can be called later by something other than the runtime. The same review covers that.

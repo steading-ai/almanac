@@ -56,3 +56,39 @@ func (c cabinet) File(ctx context.Context, name string) error {
 }
 
 var file = wrapper{}.File // want `only the runtime calls File`
+
+// half has a File like a tracker's and is not a tracker, so anything may call it.
+type half struct{ inner effect.Tracker }
+
+func (h half) File(ctx context.Context, key string, issue effect.Issue) error {
+	return h.inner.File(ctx, key, issue) // want `only the runtime calls File`
+}
+
+// loose could be given anything, so it is not a tracker either.
+type loose[T any] struct{ inner effect.Tracker }
+
+func (l loose[T]) File(ctx context.Context, key string, issue T) error {
+	return l.inner.File(ctx, key, effect.Issue{}) // want `only the runtime calls File`
+}
+
+// keeper is a tracker that keeps the inner writer for something else to call.
+type keeper struct {
+	inner effect.Tracker
+	kept  func(context.Context, string, effect.Issue) error
+}
+
+var _ effect.Tracker = (*keeper)(nil)
+
+func (k *keeper) File(ctx context.Context, key string, issue effect.Issue) error {
+	k.kept = k.inner.File // want `only the runtime calls File`
+	return nil
+}
+
+func (k *keeper) Ask(ctx context.Context, key string, question effect.Question) error {
+	return k.inner.Ask(ctx, key, question)
+}
+
+// Resolve is on the value, and File and Ask are on the pointer: together they make a tracker.
+func (k keeper) Resolve(ctx context.Context, key string, closing effect.Closing) error {
+	return k.inner.Resolve(ctx, key, closing)
+}

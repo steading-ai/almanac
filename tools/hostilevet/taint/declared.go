@@ -46,6 +46,8 @@ func (d *declared) Set(value string) error {
 	return nil
 }
 
+// has reports whether path was declared, exactly. A test package needs no declaration of its own:
+// what these cover is already allowed in test files.
 func (d declared) has(path string) bool {
-	return slices.Contains(d, strings.TrimSuffix(path, "_test"))
+	return slices.Contains(d, path)
 }
