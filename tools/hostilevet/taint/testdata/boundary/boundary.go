@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/ivy/almanac/hostile"
-	"github.com/ivy/almanac/hostile/reveal" // want `only the boundary packages tools/hostilevet lists may import hostile/reveal`
+	"github.com/ivy/almanac/hostile/reveal" // want `only a boundary package may import hostile/reveal`
 )
 
 const key = "$untrusted" // want `only package hostile reads the \$untrusted tag`

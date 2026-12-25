@@ -9,8 +9,8 @@
 //     not format that text with fmt, +, string(...), a strings.Builder or a bytes.Buffer,
 //     or store it outside itself. A function given to Map may format the text, because its
 //     answer stays hostile, but does not print it or store it outside itself.
-//   - Only package hostile reads the "$untrusted" tag, and only the boundary packages listed
-//     in boundaries import hostile/reveal.
+//   - Only package hostile reads the "$untrusted" tag, and only the boundary packages import
+//     hostile/reveal: those listed in boundaries, and those a module declares.
 //   - A closed type has only unexported fields, its values are declared as package-level
 //     variables, and no field of one is assigned.
 //   - hostile.Titlef takes only clean values.
@@ -20,10 +20,17 @@
 //   - An agent's prompt is a constant, or a file read where a package-level variable is
 //     declared, so nothing chooses its text while the binary runs.
 //   - Only package runtime calls a method of effect.Forge or effect.Tracker, so nothing is
-//     written to the outside but what a run decided.
+//     written to the outside but what a run decided. A tracker in a declared wrapper package may
+//     pass on what it was given.
 //
 // Package hostile, the packages under it, and this analyzer are exempt: they implement the
 // rules.
+//
+// A module that uses Almanac declares its own packages with flags:
+//
+//	go vet -vettool=bin/hostilevet \
+//		-hostilevet.boundaries=example.com/mine/pager \
+//		-hostilevet.wrappers=example.com/mine/routing,example.com/mine/wiring ./...
 package taint
 
 import (

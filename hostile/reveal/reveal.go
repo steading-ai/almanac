@@ -3,7 +3,8 @@
 // Almanac: a forge's API, an issue body quoted as inert text, a patch checked by policy.
 //
 // tools/hostilevet refuses importing this package anywhere but those boundaries, which it
-// lists by name. A package that needs it is added there, in a reviewed change.
+// lists by name. A package that needs it is added there, in a reviewed change. A module that uses
+// Almanac names its own with hostilevet's -hostilevet.boundaries flag.
 package reveal
 
 import (
