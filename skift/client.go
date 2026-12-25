@@ -177,9 +177,12 @@ type nodePage struct {
 	NextPageToken string            `json:"next_page_token"`
 }
 
-// Nodes are the nodes filter picks, from every page. A page that fails fails the whole read, so
-// a caller never takes part of a listing for all of it. Naming a project skift does not have is
-// a [Refusal] with the code not_found.
+// Nodes are the nodes filter picks, from every page. A page that fails fails the whole read.
+// Naming a project skift does not have is a [Refusal] with the code not_found.
+//
+// The pages are not a snapshot. Skift's page token counts into the nodes that match, so when one
+// stops matching between two pages, another is skipped and there is no error. A filter on a
+// status or a label can do this to a listing longer than a page.
 func (c *Client) Nodes(ctx context.Context, filter NodeFilter, view View) ([]hostile.Of[json.RawMessage], error) {
 	nodes, err := c.nodes(ctx, filter, view)
 	if err != nil {
