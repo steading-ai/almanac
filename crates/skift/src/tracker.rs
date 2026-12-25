@@ -193,7 +193,8 @@ impl SkiftTracker {
                     let list = json!({"filter": filter, "pageToken": token, "view": "VIEW_REFS"});
                     let page = self.call("listing nodes", "ListNodes", list).await?;
                     nodes.extend(page["nodes"].as_array().cloned().unwrap_or_default());
-                    match page["nextPageToken"].as_str() {
+                    // Skift's replies use the proto's own field names, not proto-JSON's camel case.
+                    match page["next_page_token"].as_str() {
                         Some(next) if !next.is_empty() => token = next.to_string(),
                         _ => break,
                     }

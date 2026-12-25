@@ -14,6 +14,8 @@ struct Fake {
     /// Created nodes, as the listing returns them.
     nodes: Vec<Value>,
     calls: Vec<(String, Value)>,
+    /// How many nodes a listing returns at once, or `None` for all of them.
+    page_size: Option<usize>,
     /// Makes `ApplyPatch` fail with this status and body.
     break_patch: Option<(u16, Value)>,
 }
@@ -53,7 +55,18 @@ async fn rpc(
                 .filter(|n| matches(n, filter))
                 .cloned()
                 .collect();
-            refused(200, json!({"nodes": nodes}))
+            let from: usize = request["pageToken"]
+                .as_str()
+                .and_then(|token| token.parse().ok())
+                .unwrap_or_default();
+            let to = fake
+                .page_size
+                .map_or(nodes.len(), |size| nodes.len().min(from + size));
+            let mut page = json!({"nodes": nodes[from..to]});
+            if to < nodes.len() {
+                page["next_page_token"] = json!(to.to_string());
+            }
+            refused(200, page)
         }
         "GetNode" => {
             let number = request["node"].as_str().unwrap().trim_start_matches('#');
@@ -418,6 +431,24 @@ async fn resolving_filed_work_completes_only_that_node_with_the_evidence() {
     );
     assert_eq!(status(&fake, 1), "done");
     assert_eq!(status(&fake, 2), "open");
+}
+
+#[tokio::test]
+async fn resolving_reaches_work_past_the_first_page_of_a_listing() {
+    let keys = ["run-1:0", "run-1:1", "run-1:2"];
+    let one_at_a_time = Fake {
+        page_size: Some(1),
+        ..existing("repo")
+    };
+    let (tracker, fake) = filed(one_at_a_time, &keys).await;
+    let item = Resolving::Filed(keys.map(String::from).to_vec());
+    tracker
+        .resolve("run-2:0", &target("repo"), &item, "the check is ok")
+        .await
+        .unwrap();
+    for number in 1..=3 {
+        assert_eq!(status(&fake, number), "done");
+    }
 }
 
 #[tokio::test]

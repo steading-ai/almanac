@@ -67,6 +67,11 @@ func (f *fake) rpc(method string, request object) (int, object) {
 		f.projects = append(f.projects, request["slug"].(string))
 		return http.StatusOK, object{"project": object{"slug": request["slug"]}}
 	case "ListNodes":
+		for _, name := range request["filter"].(object)["projects"].([]any) {
+			if !slices.Contains(f.projects, name.(string)) {
+				return http.StatusNotFound, object{"code": "not_found", "message": "no project; " + echoed}
+			}
+		}
 		return http.StatusOK, f.list(request)
 	case "GetNode":
 		if n := f.node(request["node"]); n != nil {
@@ -115,7 +120,7 @@ func (f *fake) list(request object) object {
 	if f.pageSize == 0 || len(matching) <= f.pageSize {
 		return object{"nodes": matching}
 	}
-	return object{"nodes": matching[:f.pageSize], "nextPageToken": fmt.Sprint(from + f.pageSize)}
+	return object{"nodes": matching[:f.pageSize], "next_page_token": fmt.Sprint(from + f.pageSize)}
 }
 
 // matches is skift's NodeFilter, for the fields the tracker sends: every one of labels, at least
