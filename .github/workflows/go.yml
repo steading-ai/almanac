@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
       # Only the Go tools: the rest of mise.toml is the Rust implementation's.
-      - uses: jdx/mise-action@v5.6.2
+      - uses: jdx/mise-action@v5.7.0
         with:
           install_args: go golangci-lint ginkgo sqlc
       # mise.toml points DOCKER_HOST at rootless Podman's socket, which the runner leaves off.
