@@ -18,7 +18,8 @@ crates/cli/           the `almanac` scaffolding binary and its templates
 crates/broker/        the one webhook ingress: verifies, logs, acknowledges, knows no workflows
 crates/deliveries/    the shared log the broker writes and almanacs read
 crates/sandbox/       the Sandbox provider: rootless Podman and a fake
-crates/claude/        a Harness on the Claude Code CLI, its sandbox tools, and a stub model
+crates/agent-sandbox/ shared isolated checkout lifecycle and sandbox tools for harnesses
+crates/claude/        a Harness on the Claude Code CLI, its MCP adapter, and a stub model
 crates/registry/      publish times and package diffs, read as data
 crates/advisory/      vulnerability advisories, and checking an update against one
 crates/github/        event types generated from specs/github, and GitHub providers

@@ -1,16 +1,14 @@
 //! The agent's only hands: an MCP endpoint on localhost whose tools are sandbox calls. It lives
 //! in this process, so it reaches any `Sandbox`, local or remote, and the sandbox needs no
 //! network. It is part of the trust boundary and exposes nothing else.
+use agent_sandbox::SandboxTools;
 use almanac::cx::StepError;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use sandbox::{Sandbox, SandboxId, WORKDIR};
 use serde_json::{Value, json};
-use std::sync::Arc;
-use std::time::Duration;
 use tokio::task::JoinHandle;
 
 const SERVER: &str = "sandbox";
@@ -33,23 +31,15 @@ pub fn allowed() -> [String; 3] {
 
 #[derive(Clone)]
 struct Session {
-    sandbox: Arc<dyn Sandbox>,
-    id: SandboxId,
+    tools: SandboxTools,
     token: String,
-    timeout: Duration,
 }
 
-pub async fn serve(
-    sandbox: Arc<dyn Sandbox>,
-    id: SandboxId,
-    timeout: Duration,
-) -> Result<Tools, StepError> {
+pub async fn serve(tools: SandboxTools) -> Result<Tools, StepError> {
     let token = uuid::Uuid::new_v4().to_string();
     let session = Session {
-        sandbox,
-        id,
+        tools,
         token: token.clone(),
-        timeout,
     };
     let app = Router::new().route("/", post(rpc)).with_state(session);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -70,74 +60,6 @@ pub async fn serve(
         config: config.to_string(),
         server,
     })
-}
-
-fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
-    json!({
-        "name": name,
-        "description": description,
-        "inputSchema": {"type": "object", "properties": properties, "required": required},
-    })
-}
-
-fn tools() -> Value {
-    let text = json!({"type": "string"});
-    json!([
-        tool(
-            "exec",
-            "Run a shell command in the checkout. There is no network.",
-            json!({"command": text}),
-            &["command"]
-        ),
-        tool(
-            "read_file",
-            "Read a file in the checkout.",
-            json!({"path": text}),
-            &["path"]
-        ),
-        tool(
-            "write_file",
-            "Replace a file in the checkout.",
-            json!({"path": text, "content": text}),
-            &["path", "content"]
-        ),
-    ])
-}
-
-/// Quotes a value for the sandbox's shell. The value came from the model.
-fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
-}
-
-fn inside(path: &str) -> String {
-    match path.strip_prefix('/') {
-        Some(_) => path.to_string(),
-        None => format!("{WORKDIR}/{path}"),
-    }
-}
-
-async fn call(session: &Session, name: &str, arguments: &Value) -> Result<String, String> {
-    let text = |key: &str| arguments[key].as_str().unwrap_or_default();
-    let command = match name {
-        "exec" => text("command").to_string(),
-        "read_file" => format!("cat -- {}", quoted(&inside(text("path")))),
-        "write_file" => {
-            let path = quoted(&inside(text("path")));
-            let content = quoted(text("content"));
-            format!("mkdir -p \"$(dirname -- {path})\" && printf %s {content} > {path}")
-        }
-        other => return Err(format!("unknown tool `{other}`")),
-    };
-    let out = session
-        .sandbox
-        .exec(&session.id, &command, session.timeout)
-        .await
-        .map_err(|e| e.to_string())?;
-    let shown = format!("exit {}\n{}{}", out.exit_code, out.stdout, out.stderr);
-    match out.exit_code {
-        0 => Ok(shown),
-        _ => Err(shown),
-    }
 }
 
 async fn rpc(
@@ -161,10 +83,13 @@ async fn rpc(
             "capabilities": {"tools": {}},
             "serverInfo": {"name": SERVER, "version": "0"},
         }),
-        Some("tools/list") => json!({"tools": tools()}),
+        Some("tools/list") => json!({"tools": session.tools.definitions()}),
         Some("tools/call") => {
             let name = request["params"]["name"].as_str().unwrap_or_default();
-            let answer = call(&session, name, &request["params"]["arguments"]).await;
+            let answer = session
+                .tools
+                .call(name, &request["params"]["arguments"])
+                .await;
             let is_error = answer.is_err();
             let text = answer.unwrap_or_else(|e| e);
             json!({"content": [{"type": "text", "text": text}], "isError": is_error})
