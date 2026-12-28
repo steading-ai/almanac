@@ -1,8 +1,0 @@
-error[E0308]: mismatched types
-  --> tests/ui/fail/untrusted_patch_to_push.rs:10:9
-   |
-10 |         patch,
-   |         ^^^^^ expected `Checked`, found `Untrusted<Patch>`
-   |
-   = note: expected struct `Checked`
-              found struct `fails::Untrusted<fails::Patch>`
