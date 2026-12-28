@@ -1,4 +1,4 @@
-# The Go gate, `make go-check`, on every pull request and every push to main. Its suites run as
+# The gate, `make check`, on every pull request and every push to main. Its suites run as
 # separate jobs because each builds its specs in the checkout, so two cannot share one.
 name: go
 
@@ -25,17 +25,17 @@ jobs:
       matrix:
         include:
           - name: lint and unit
-            targets: check-public go-lint go-test
+            targets: check-public lint test
           - name: database
-            targets: go-test-db
+            targets: test-db
           - name: sandbox and end to end
-            targets: go-test-sandbox go-test-e2e
+            targets: test-sandbox test-e2e
             claude: true
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      # Only the Go tools: the rest of mise.toml is the Rust implementation's.
+      # Only what the targets below run.
       - uses: jdx/mise-action@v5.7.0
         with:
           install_args: go golangci-lint ginkgo sqlc
