@@ -1,8 +1,17 @@
-# Switch from the Rust almanac to the Go one
+# Switch from the Rust almanac
 
-Almanac has two implementations: the Rust one, which is in service, and the Go one ([ADR 3](adrs/0003-go-and-a-workflow-model.md)). This page is how an operator moves a deployment from Rust to Go, how to go back, and what has to happen before the Rust code is removed. Delete it along with the Rust code.
+Almanac was first written in Rust, and is now written in Go ([ADR 3](adrs/0003-go-and-a-workflow-model.md)). This page is for an operator whose deployment still runs the Rust version: how to move it to Go, and how to go back.
 
-There are three stages: Go runs read-only beside Rust, then Go takes over, then Rust is removed. The first two are per deployment, and the last is for the repository.
+Go runs read-only beside Rust first, and then takes over.
+
+**Keep your Rust binaries.** This repository no longer holds the Rust code, so the Rust `almanac-broker` and `almanac-renovate` you have installed are what you go back to. If you have lost them, build them from a checkout of commit `5ce02a7`, from before the Rust code was removed:
+
+```bash
+git worktree add ../almanac-rust 5ce02a7
+make -C ../almanac-rust package
+```
+
+That needs the Rust toolchain that checkout's `mise.toml` names, and puts both binaries in `../almanac-rust/dist/`.
 
 **Never run both live at once.** Each keeps its own database and knows nothing of the other's runs, so both would repair the same pull request and ask the same question.
 
@@ -10,11 +19,11 @@ The steps assume a deployment made by following [Run Almanac on your repositorie
 
 ## 1. Run Go read-only beside Rust
 
-Build the Go binaries and install the almanac under a second name, since both versions are called `almanac-renovate`:
+Build the Go binaries, which go in `dist/`, and install the almanac under a second name, since both versions are called `almanac-renovate`:
 
 ```bash
-go build -o dist/go/ ./cmd/almanac-broker ./almanacs/renovate/cmd/almanac-renovate
-install dist/go/almanac-renovate ~/.local/bin/almanac-renovate-go
+make package
+install dist/almanac-renovate ~/.local/bin/almanac-renovate-go
 createdb almanac_go
 install -m 600 ~/.config/almanac/almanac-renovate.env ~/.config/almanac/almanac-renovate-go.env
 ```
@@ -65,7 +74,7 @@ Webhooks that arrive during the switch fail, and the next scan finds what they w
 
    ```bash
    mv ~/.local/bin/almanac-broker ~/.local/bin/almanac-broker-rust
-   install dist/go/almanac-broker ~/.local/bin/almanac-broker
+   install dist/almanac-broker ~/.local/bin/almanac-broker
    ```
 
    In `broker.env`, point `DATABASE_URL` at `almanac_go`, and add `ALMANAC_BROKER_LISTEN=127.0.0.1:8787`. That is the Rust broker's address, so the ingress and the GitHub App need no change.
@@ -89,11 +98,31 @@ Go starts with no history, and only GitHub shows it what Rust did:
 - **A question may be asked again**, on a pull request that is still broken.
 - **Work Rust left unfinished stays in its database.** Go finds it again by scanning, if the pull request still needs it.
 
-[Configuration](configuration.md#the-go-almanac) lists the settings that differ, and [Stop Almanac, or find out what it did](operating.md) says how Go behaves through an outage, a crash and a restart.
+[What is configured differently](#what-is-configured-differently) lists the settings that changed, and [Stop Almanac, or find out what it did](operating.md) says how Go behaves through an outage, a crash and a restart.
+
+### What is configured differently
+
+Go reads the same `almanac.toml` keys and `ALMANAC_*` variables, and every limit can still only tighten. [Configuration](configuration.md) has them all. These changed:
+
+| Setting | Rust | Go |
+|---|---|---|
+| `listen`, `ALMANAC_LISTEN` | Defaults to `127.0.0.1:8788` | Defaults to `127.0.0.1:8790`. Must be a loopback IP address and port. |
+| `ALMANAC_BROKER_LISTEN` | Defaults to `127.0.0.1:8787` | Defaults to `127.0.0.1:8789`. Must be a loopback IP address and port. |
+| Attempts to apply an effect | 5 | 100, over about a day, and 5 when GitHub refuses it |
+
+## Why not stay on Rust
+
+The Rust code gets no more fixes, and some bugs are fixed only in Go:
+
+- A GitHub outage can drop work that a scan found, until something about the pull request changes.
+- A question or issue can be posted twice when GitHub's answer to the first is lost, or when `backfill` runs beside the daemon.
+- `/healthz` can keep answering `503` after a database outage, while the daemon works.
+- `Resolve` can close the wrong issue, or a pull request. No workflow that ships here uses it.
+- Every scan and report asks GitHub about each repository in turn, which can use up the hourly request limit on an account with hundreds of them.
 
 ## Go back to Rust
 
-Keep the Rust binaries and the `almanac` database until you are sure. To go back:
+Keep the Rust binaries, or a checkout of commit `5ce02a7` to build them from, and the `almanac` database until you are sure. To go back:
 
 1. Stop Go: `systemctl --user disable --now almanac@almanac-renovate-go almanac-broker`.
 2. Carry the run number back, with the two databases swapped in the commands above.
@@ -102,27 +131,3 @@ Keep the Rust binaries and the `almanac` database until you are sure. To go back
 5. Start Rust: `systemctl --user enable --now almanac-broker almanac@almanac-renovate`.
 
 Rust doesn't know what Go did, so attempts and questions start again from where Rust left off.
-
-## Before the Rust code is removed
-
-- **Every deployment has switched**, and has run Go long enough that nobody expects to go back.
-- **The open Rust pull requests are settled.** Each one is ported to Go or closed: #48, #51, #52, #53 and #54, and #13 to #19 and #26 to #32.
-- **The isolated demo** in `contrib/isolated-demo` builds the Go binaries, or is dropped.
-- **The docs describe Go.** Most pages, `site.yaml` and `AGENTS.md` still describe Rust, `make package` builds the Rust binaries, and the pages in `docs/errors-go/` belong in `docs/errors/`.
-
-Some bugs are fixed only in Go. These matter most if a Rust deployment stays in service for long:
-
-- A GitHub outage can drop work that a scan found, until something about the pull request changes.
-- A question or issue can be posted twice when GitHub's answer to the first is lost, or when `backfill` runs beside the daemon.
-- `/healthz` can keep answering `503` after a database outage, while the daemon works.
-- `Resolve` can close the wrong issue, or a pull request. No workflow that ships here uses it.
-- Every scan and report asks GitHub about each repository in turn, which can use up the hourly request limit on an account with hundreds of them.
-
-## Not tied to the switch
-
-These can happen any time after the Go code is on `main`, in this order:
-
-1. Require the Go checks (`lint and unit`, `database`, `sandbox and end to end`) on `main`. Only `verify` is required today. A pull request opened before the Go workflow landed needs a push to run them.
-2. Turn on Renovate for Go modules and tools. Its updates merge themselves on green, so the checks have to be required first.
-3. Rename the module from `github.com/ivy/almanac` to `github.com/steading-ai/almanac`, before any release.
-4. Decide on releases: copy the setup skift and mill use, or wait until agent work moves out to them.

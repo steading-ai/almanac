@@ -33,9 +33,6 @@ import (
 	"github.com/ivy/almanac/workflow"
 )
 
-// The Rust specification is crates/definitions/tests/daemon.rs, and the routing half of
-// crates/definitions/tests/broker_flow.rs.
-
 // logger writes what the code under test logs to the spec's output.
 func logger() *slog.Logger { return slog.New(slog.NewTextHandler(GinkgoWriter, nil)) }
 
@@ -181,9 +178,8 @@ var _ = Describe("The daemon", Label("db"), func() {
 		Expect(forge.Statuses()).To(Equal([]almanactest.Status{{On: held, State: effect.Success}}), "one status per commit and context, and pending was cleared")
 	})
 
-	// The daemon's half of crates/sandbox/tests/podman.rs
-	// a_sandbox_abandoned_by_a_stopping_service_is_gone: a run abandoned at a stop ends its
-	// sandbox before the daemon returns, so the process exiting next does not cut the stop short.
+	// A run abandoned at a stop ends its sandbox before the daemon returns, so the process
+	// exiting next does not cut the stop short.
 	It("waits for an abandoned run to end its sandbox before it stops", func() {
 		c := cursor("daemon")
 		logged(ctx, log, "d1", opened, pull(1))

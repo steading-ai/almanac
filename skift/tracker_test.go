@@ -266,7 +266,7 @@ var _ = Describe("The skift tracker", func() {
 		})
 	})
 
-	It("makes the key labels and request ids the Rust tracker makes", func() {
+	It("makes the key labels and request ids that filed nodes already carry", func() {
 		// sha256("abc") starts ba7816bf8f01cfea.
 		Expect(skift.KeyLabel("abc")).To(Equal("almanac-key:ba7816bf8f01cfea"))
 		// The SHA-256 of each part after its length in 8 big-endian bytes.

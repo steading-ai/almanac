@@ -12,8 +12,7 @@ import (
 	. "github.com/ivy/almanac/dsl"
 )
 
-// logDir and pullsClient are providers a scan reaches, as LogDir and GithubClient are in
-// crates/definitions/tests/origins.rs. A run reaches the client too.
+// logDir and pullsClient are providers a scan reaches. A run reaches the client too.
 type (
 	logDir      struct{}
 	pullsClient struct{}

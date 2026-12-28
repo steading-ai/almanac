@@ -7,10 +7,9 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-// Each entry is a Rust compile-fail case, named as its file is, and the Go that case becomes
-// in a workflow or its vocabulary. The Go compiler refuses each one, so `make go-lint` does.
-// docs/safety-rules.md says what every case became.
-var _ = Describe("The Go compiler, for the Rust compile-fail cases", func() {
+// Each entry is a case of docs/safety-rules.md, and the Go that makes the mistake in a workflow
+// or its vocabulary. The Go compiler refuses each one, so `make lint` does.
+var _ = Describe("The Go compiler, for the safety cases", func() {
 	DescribeTable("refuses, when the package is built,",
 		func(body, because string) {
 			errs := typeErrors(body)
@@ -126,7 +125,7 @@ var _ effect.Effect = Merge{}
 		Expect(strings.Join(errs, "\n")).To(ContainSubstring("Merge does not implement effect.Effect (missing method"))
 	})
 
-	It("refuses the seal Rust left public (hole_private_seal), because it is an internal package", func() {
+	It("refuses the seal (hole_private_seal), because it is an internal package", func() {
 		errs := sourceErrors(`package probe
 
 import "github.com/ivy/almanac/hostile/internal/seal"
@@ -136,7 +135,7 @@ var _ = seal.Open
 		Expect(strings.Join(errs, "\n")).To(ContainSubstring("use of internal package"))
 	})
 
-	DescribeTable("accepts the Rust pass cases",
+	DescribeTable("accepts the cases that must compile",
 		func(body string) { Expect(typeErrors(body)).To(BeEmpty()) },
 		Entry("ok_narrow_to_bool",
 			`_ = hostile.Narrow(hostile.New("x"), func(t string) bool { return len(t) > 3 })`),
@@ -146,7 +145,7 @@ var _ = seal.Open
 			`var p agent.Prompt; var proof cooled.Cooled; _, _ = agent.NewFixer("fixer", p).Repair(agent.Vars{}, nil, proof)`),
 		Entry("effect_is_closed",
 			`var e effect.Effect = effect.Await{}; switch e.(type) { case effect.Attest, effect.Await, effect.File, effect.Ask, effect.Push, effect.Resolve: }`),
-		Entry("ok_workflow_macro",
+		Entry("ok_workflow",
 			`_ = Define("w", Intent("x"), On(renovate.BuildChanged), Key(Field[hostile.Slug](EventOf(renovate.BuildChanged), "repo")), May(Attests), Limits(PerHour(1)), Decide("d", "D", Otherwise("o", "O")))`),
 	)
 })

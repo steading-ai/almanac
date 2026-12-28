@@ -96,7 +96,6 @@ func refusal(old, new []byte) *registry.Refused {
 	return refused
 }
 
-// The scenarios of crates/registry/tests/diff.rs.
 var _ = Describe("DiffArchives", func() {
 	It("a diff shows what changed and stays tainted", func() {
 		old := tgz(file{"package/index.js", "one\n"}, file{"package/same.js", "same\n"})
@@ -220,9 +219,7 @@ var _ = Describe("DiffArchives", func() {
 		Expect(unshown(diff(old, new))).To(Equal([]string{"payload.bin"}))
 	})
 
-	// Beyond the Rust tests.
-
-	It("reports no unshown files as an empty list, as Rust stores it", func() {
+	It("reports no unshown files as an empty list, not null", func() {
 		d := diff(tgz(file{"a", "x\n"}), tgz(file{"a", "y\n"}))
 		Expect(json.Marshal(d.Unshown)).To(MatchJSON(`{"$untrusted": []}`))
 	})

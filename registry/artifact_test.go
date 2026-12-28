@@ -14,7 +14,6 @@ import (
 
 func ok(body string) answer { return answer{http.StatusOK, []byte(body)} }
 
-// The Rust registry has no tests of downloading. These cover what its artifact_of does.
 var _ = Describe("Artifact", func() {
 	It("downloads the tarball an npm index names", func(ctx SpecContext) {
 		archive := []byte("an archive")

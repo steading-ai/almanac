@@ -26,8 +26,7 @@ import (
 )
 
 // The workflows here are written by hand as workflow.Code values, so the specs control every
-// read. They mirror the workflows in crates/definitions/tests/daemon.rs and
-// almanacs/renovate/tests/cli.rs.
+// read.
 
 const (
 	sha     = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

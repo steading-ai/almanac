@@ -26,8 +26,7 @@ type Limits struct {
 	MaxDiffBytes int
 }
 
-// DefaultLimits are the Rust registry's: 256 MiB in all, 16 MiB a file, 50,000 entries, and
-// 512 KiB of diff.
+// DefaultLimits are 256 MiB in all, 16 MiB a file, 50,000 entries, and 512 KiB of diff.
 func DefaultLimits() Limits {
 	return Limits{
 		MaxTotalBytes: 256 << 20,

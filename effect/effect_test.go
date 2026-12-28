@@ -126,7 +126,7 @@ var _ = Describe("Effects", func() {
 			}
 		})
 
-		DescribeTable("stores a resolve as the Rust almanac does",
+		DescribeTable("stores a resolve in the outbox's form",
 			func(item effect.Item, stored string) {
 				planned, err := effect.Plan(effect.Resolve{Target: repo, Item: item, Evidence: hostile.Titlef("done")})
 				Expect(err).NotTo(HaveOccurred())

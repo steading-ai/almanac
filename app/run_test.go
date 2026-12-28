@@ -165,8 +165,7 @@ var _ = Describe("run", func() {
 			Expect(second.stderr.String()).To(ContainSubstring("stopped cleanly"))
 		})
 
-		// crates/almanac/src/daemon.rs logs "scheduled scan finished" with these fields, and
-		// docs/operating.md tells the operator to watch for it.
+		// docs/operating.md tells the operator to watch for this line and its fields.
 		It("logs each scheduled scan with what it found and how long it took", func() {
 			d := start(w.almanac(watching))
 			healthy(address)

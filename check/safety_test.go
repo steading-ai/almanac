@@ -16,10 +16,10 @@ func in(w model.Workflow) func() (*vocab.Vocabulary, model.Workflow) {
 	return func() (*vocab.Vocabulary, model.Workflow) { return renovate.Vocabulary, w }
 }
 
-// Each entry is a Rust compile-fail case, named as its file is, and the model it becomes. The
+// Each entry is a case of docs/safety-rules.md, and the model that makes the mistake. The
 // checker refuses each one when the binary starts, before any event arrives, and names the
-// rule. docs/safety-rules.md says what every case became.
-var _ = Describe("The checker, for the Rust compile-fail cases", func() {
+// rule.
+var _ = Describe("The checker, for the safety cases", func() {
 	DescribeTable("refuses, when the binary starts,",
 		func(build func() (*vocab.Vocabulary, model.Workflow), codes []diag.Code, because string) {
 			got, message := refusal(build())

@@ -25,15 +25,14 @@ import (
 	"github.com/ivy/almanac/workflow"
 )
 
-// The Rust specification is crates/definitions/tests: workflows.rs, policy.rs and
-// workflows_on_postgres.rs for the samples themselves, origins.rs for a scan's key and what a
-// scan needs, and broker_flow.rs for the samples behind the broker and the deliveries log. The
-// runtime scenarios those files hold run against these samples in almanactest.Conformance.
+// The specs here cover the samples themselves, a scan's key and what a scan needs, and the
+// samples behind the broker and the deliveries log. almanactest.Conformance runs the runtime's
+// scenarios against the same samples.
 
 const (
 	repo = "owner/repo"
 	head = "0123456789abcdef0123456789abcdef01234567"
-	// fixture is a real pull_request.opened delivery, kept by the Rust implementation.
+	// fixture is a real pull_request.opened delivery.
 	fixture = "../../github/events/testdata/renovate-pr-opened.json"
 	// injection is text an attacker controls.
 	injection = definitions.Injection

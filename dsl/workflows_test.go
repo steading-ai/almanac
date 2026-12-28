@@ -15,7 +15,7 @@ import (
 	"github.com/ivy/almanac/vocab"
 )
 
-var _ = Describe("The Rust workflows, written in the DSL", func() {
+var _ = Describe("The Renovate workflows, written in the DSL", func() {
 	DescribeTable("pass the checker",
 		func(v *vocab.Vocabulary, w model.Workflow) {
 			Expect(check.Check(v, w)).To(Succeed())

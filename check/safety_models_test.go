@@ -1,7 +1,7 @@
 package check_test
 
-// The models the Rust compile-fail cases become, for check/safety_test.go. Each function is
-// named for the Rust case it stands for. They are in a file of their own for the reason
+// The models of the cases in docs/safety-rules.md that the checker decides, for
+// check/safety_test.go. Each function is named for its case. They are in a file of their own for the reason
 // models_test.go is.
 
 import (
@@ -21,7 +21,7 @@ import (
 	"github.com/ivy/almanac/workflow"
 )
 
-// Opened is an event with a hostile title, which Rust's fixture event also has.
+// Opened is an event with a hostile title.
 type Opened struct {
 	Repo  hostile.Slug       `json:"repo"`
 	Title hostile.Of[string] `json:"title"`

@@ -16,8 +16,7 @@ import (
 )
 
 var _ = Describe("A stall-limited client", func() {
-	// The limits of the Rust clients' http_client, in crates/github/src/client.rs,
-	// crates/registry/src/http.rs and crates/advisory/src/cve_now.rs.
+	// The GitHub, registry and advisory clients all use these limits.
 	It("gives up after 10s to connect or 30s without a byte", func() {
 		Expect(stall.ConnectTimeout).To(Equal(10 * time.Second))
 		Expect(stall.ReadTimeout).To(Equal(30 * time.Second))

@@ -57,7 +57,7 @@ var _ = Describe("The Renovate vocabulary", func() {
 		Expect(check.Check(renovate.Vocabulary, securityfixes.Model)).To(Succeed())
 	})
 
-	It("declares its agents with the prompts the Rust almanac uses", func() {
+	It("declares its agents with the prompts in prompts/", func() {
 		manifest, err := check.Manifest(renovate.Vocabulary, buildfailures.Model)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(manifest.Agents).To(HaveLen(1))

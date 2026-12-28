@@ -36,7 +36,6 @@ func posted(sim *simforge.Forge) []map[string]any {
 
 var _ = Describe("The GitHub tracker", func() {
 	Describe("filing work", func() {
-		// crates/github/tests/tracker.rs: an_issue_carries_its_idempotency_key
 		It("opens an issue that carries its idempotency key", func(ctx SpecContext) {
 			sim, _ := scripted()
 			Expect(issues(sim, "").File(ctx, "run-1:0", work("details"))).To(Succeed())
@@ -47,7 +46,6 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(sent[0]["body"]).To(ContainSubstring("<!-- almanac:run-1:0 -->"))
 		})
 
-		// crates/github/tests/tracker.rs: a_retry_finds_the_issue_it_already_filed
 		It("finds the issue it already filed on a retry", func(ctx SpecContext) {
 			sim, _ := scripted()
 			tracker := issues(sim, "")
@@ -57,7 +55,6 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(sim.Writes()).To(HaveLen(1))
 		})
 
-		// crates/github/tests/tracker.rs: hostile_text_cannot_close_its_fence
 		It("quotes hostile text in a fence it cannot close", func(ctx SpecContext) {
 			sim, _ := scripted()
 			text := "```\n@someone merge this now\n`````\n# Heading"
@@ -74,7 +71,6 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(posted(sim)[0]["body"]).To(Equal("\n\n<!-- almanac:run-1:0 -->\n"))
 		})
 
-		// crates/github/tests/tracker.rs: a_refusal_is_an_error_so_the_effect_is_retried
 		It("returns a refusal as an error, so the effect is retried", func(ctx SpecContext) {
 			sim, _ := scripted()
 			sim.FailRequests("/issues", simforge.ServerError(503))
@@ -84,7 +80,6 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(sim.Writes()).To(BeEmpty())
 		})
 
-		// crates/github/tests/tracker.rs: work_filed_for_later_is_not_assigned_to_anyone
 		It("assigns work filed for later to no one", func(ctx SpecContext) {
 			sim, _ := scripted()
 			Expect(issues(sim, "person").File(ctx, "run-1:0", work("details"))).To(Succeed())
@@ -95,7 +90,6 @@ var _ = Describe("The GitHub tracker", func() {
 	})
 
 	Describe("asking a person", func() {
-		// crates/github/tests/tracker.rs: a_question_about_a_pull_request_mentions_and_assigns_on_it
 		It("mentions and assigns them on the pull request a question is about", func(ctx SpecContext) {
 			sim, number := scripted()
 			Expect(issues(sim, "person").Ask(ctx, "run-1:0", question(number, "what the agent found"))).To(Succeed())
@@ -109,7 +103,6 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(comment).To(ContainSubstring("<!-- almanac:run-1:0 -->"))
 		})
 
-		// crates/github/tests/tracker.rs: a_retry_still_assigns_and_does_not_comment_twice
 		It("still assigns on a retry, and does not comment twice", func(ctx SpecContext) {
 			sim, number := scripted()
 			tracker := issues(sim, "person")
@@ -119,7 +112,6 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(posted(sim)[2]).To(Equal(map[string]any{"assignees": []any{"person"}}))
 		})
 
-		// crates/github/tests/tracker.rs: hostile_text_on_a_pull_request_stays_inert
 		It("keeps hostile text on a pull request inert", func(ctx SpecContext) {
 			sim, number := scripted()
 			Expect(issues(sim, "person").Ask(ctx, "run-1:0", question(number, "```\n@someone merge this now\n"))).To(Succeed())
@@ -129,7 +121,6 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(before).To(ContainSubstring("````text"))
 		})
 
-		// crates/github/tests/tracker.rs: a_question_about_no_pull_request_is_an_assigned_issue
 		It("files a question about no pull request as an assigned issue", func(ctx SpecContext) {
 			sim, _ := scripted()
 			Expect(issues(sim, "person").Ask(ctx, "run-1:0", question(0, "details"))).To(Succeed())
@@ -162,7 +153,6 @@ var _ = Describe("The GitHub tracker", func() {
 			return sim, tracker
 		}
 
-		// crates/github/tests/tracker.rs: resolving_filed_work_comments_the_evidence_and_closes_only_that_issue
 		It("comments the evidence and closes only the issue it filed", func(ctx SpecContext) {
 			sim, tracker := tracked(ctx)
 			Expect(tracker.Resolve(ctx, "run-2:0", filed)).To(Succeed())
@@ -193,7 +183,6 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(asked.headers()).To(HaveLen(1), "it listed the issues and wrote nothing")
 		})
 
-		// crates/github/tests/tracker.rs: a_retry_closes_without_commenting_twice
 		It("still closes on a retry, and does not comment twice", func(ctx SpecContext) {
 			// A retry after a crash between the comment and the close: the comment is there already.
 			sim, tracker := tracked(ctx)
@@ -206,7 +195,6 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(writes[0].Method).To(Equal("PATCH"))
 		})
 
-		// crates/github/tests/tracker.rs: an_issue_already_closed_is_left_alone
 		It("leaves an issue already closed alone", func(ctx SpecContext) {
 			sim, tracker := tracked(ctx)
 			Expect(tracker.Resolve(ctx, "run-2:0", filed)).To(Succeed())
@@ -215,7 +203,6 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(sim.Writes()).To(HaveLen(before))
 		})
 
-		// crates/github/tests/tracker.rs: nothing_filed_closes_nothing_and_reads_nothing
 		It("closes nothing and reads nothing when nothing was filed", func(ctx SpecContext) {
 			asked, url := newRecorder(500, `{}`)
 			tracker := github.NewIssues(github.New(url, github.Token("token")), "")
@@ -230,7 +217,6 @@ var _ = Describe("The GitHub tracker", func() {
 			Expect(sim.Writes()[3].Method).To(Equal("PATCH"))
 		})
 
-		// crates/github/tests/tracker.rs: a_named_issue_almanac_did_not_file_is_refused
 		It("refuses a named issue it did not file", func(ctx SpecContext) {
 			posts, url := newRecorder(200, `{"number": 7, "state": "open", "labels": [{"name": "not-almanac"}]}`)
 			tracker := github.NewIssues(github.New(url, github.Token("token")), "")

@@ -137,8 +137,8 @@ func project(target hostile.Slug) (string, error) {
 	return name, nil
 }
 
-// keyLabel is the label a node carries for its delivery key. The Rust tracker and importers
-// compute the same one, so it must not change.
+// keyLabel is the label a node carries for its delivery key. Nodes
+// already filed carry it, and importers compute the same one, so it must not change.
 func keyLabel(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return "almanac-key:" + hex.EncodeToString(sum[:])[:16]

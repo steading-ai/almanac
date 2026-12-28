@@ -10,4 +10,4 @@ Nothing was compared. A comparison of a file that is not a report would mark dif
 
 ## What to do next
 
-Write the report again with `almanac-renovate --format json report > FILE`, from the Rust binary or the Go one, and pass the file unchanged. The error's message says what is wrong with it.
+Write the report again with `almanac-renovate --format json report > FILE`, from this binary or the older Rust one, and pass the file unchanged. The error's message says what is wrong with it.

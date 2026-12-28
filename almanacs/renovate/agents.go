@@ -9,7 +9,7 @@ import (
 	"github.com/ivy/almanac/vocab"
 )
 
-// embedded holds the agents' instructions, shared with the Rust almanac until the cutover.
+// embedded holds the agents' instructions.
 //
 //go:embed prompts/fixer.md prompts/reviewer.md
 var embedded embed.FS

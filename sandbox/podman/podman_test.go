@@ -18,13 +18,13 @@ import (
 	"github.com/ivy/almanac/sandbox/podman"
 )
 
-// image is built by `make go-test-sandbox`, as for the Rust suite.
+// image is built by `make test-sandbox`.
 const image = "localhost/almanac-fixer:test"
 
 // limit is the time limit for a command that should finish at once.
 const limit = 20 * time.Second
 
-// These specs run real containers. `make go-test-sandbox` builds the image and
+// These specs run real containers. `make test-sandbox` builds the image and
 // runs them.
 var _ = Describe("A Podman sandbox", Label("sandbox"), func() {
 	var p *podman.Sandbox
@@ -132,7 +132,6 @@ var _ = Describe("A Podman sandbox", Label("sandbox"), func() {
 		Expect(p.Destroy(ctx, id)).To(Succeed(), "destroying twice is not an error")
 	})
 
-	// crates/sandbox/tests/podman.rs: a_sandbox_abandoned_by_a_stopping_service_is_gone.
 	// systemd kills what is left in a unit's cgroup once its main process exits, so a stop that
 	// outlives the process that abandoned its sandbox never happens. This runs that process in
 	// such a unit.

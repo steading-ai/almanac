@@ -175,8 +175,6 @@ var _ = Describe("CveNow", func() {
 		Expect(advisory.Validate(back, "npm", sdk, "1.20.0", "1.31.0")).To(Equal(advisory.Valid))
 	})
 
-	// crates/advisory/src/cve_now.rs gives its client the same limits as the GitHub client's
-	// a_forge_that_stops_answering_is_unreachable_rather_than_a_hang.
 	It("a feed that stops answering fails the check rather than hanging", func(ctx SpecContext) {
 		feed := advisory.StallAfter(advisory.NewCveNow(stalltest.Silent()), 100*time.Millisecond)
 		_, _, err := feed.ByID(ctx, hostile.MustParseSlug("CVE-1"))

@@ -40,7 +40,7 @@ var (
 	asks   = effect.Summary{Kind: effect.KindAsk}
 )
 
-// policyTable is crates/definitions/tests/policy.rs: the_policy_table.
+// policyTable is what dependency_updates must decide for each state of a pull request.
 var policyTable = []policy{
 	{"trusted, and CI passed", false, "NoConcerns", definitions.CIGreen, "green", []effect.Summary{attests(effect.Success)}},
 	{"trusted, and CI still running", false, "NoConcerns", definitions.CIPending, "pending", []effect.Summary{awaits}},

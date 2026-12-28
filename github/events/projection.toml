@@ -1,5 +1,5 @@
 # The fields workflows actually use. tools/eventgen checks each path against GitHub's pinned spec
-# and writes events.go: run `make go-generate` after changing this file. A string is hostile
+# and writes events.go: run `make generate` after changing this file. A string is hostile
 # unless `as` names a validated type (Slug or Sha). `each` reads one field from every item of a
 # list. `rest` says where a field is found in the REST response named at the top of an event, so
 # a scan can build the same event.

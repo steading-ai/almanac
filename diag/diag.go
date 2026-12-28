@@ -14,7 +14,7 @@ import (
 type Code string
 
 // Every code an almanac can report. Each has a page, docs/errors/<code>.md with
-// "::" written as ".", or docs/errors-go/<code>.md for a code only the Go almanac has.
+// "::" written as ".".
 const (
 	ConfigRead       Code = "almanac::config::read"
 	ConfigParse      Code = "almanac::config::parse"
@@ -237,7 +237,7 @@ func NotAReport(path, problem string) *Error {
 	return &Error{
 		Code:    InputNotAReport,
 		Message: path + " is not a report: " + problem,
-		Help:    "pass what `report --format json` printed, from the Rust almanac-renovate or the Go one, unchanged",
+		Help:    "pass what `report --format json` printed, from this almanac-renovate or the older Rust one, unchanged",
 	}
 }
 

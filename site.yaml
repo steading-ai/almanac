@@ -8,8 +8,7 @@ summary: >-
   in a sandbox with no network, checks the patch with plain code, and pushes the fix to the pull
   request. The repairs so far have cost tens of cents each. The merge stays with Renovate and the
   repository's own rules. When almanac cannot help, it says why and asks a person on the pull
-  request. It is early: this first iteration, in Rust, is built and in use, there are no releases,
-  and it is built from a clone.
+  request. It is early: there are no releases, and it is built from a clone.
 fit: >-
   Almanac suits one person or a small team with a lot of repositories on GitHub, where Renovate
   opens the dependency updates. It repairs Renovate pull requests only. Seeing what it would do
@@ -20,7 +19,7 @@ fit: >-
 facts:
   - Open source
   - ISC
-  - Built in Rust
+  - Built in Go
 
 video:
   caption: One Renovate pull request with a failing build, from the red check to ready to merge, with nobody watching.
@@ -64,10 +63,10 @@ offers:
         and assigns a person, with what it found.
     - title: Workflows of your own
       body: >-
-        The Renovate repairs are built on a Rust library. A workflow gathers facts, and a plain
-        function decides from them, so the decision is tested with no network and no model.
-        `almanac new` scaffolds one. The library isn't published to crates.io, so a workflow
-        depends on a clone by path.
+        The Renovate repairs are built on a Go library. A workflow gathers facts, and ordered
+        rules decide from them, so the decision is tested with no network and no model.
+        `almanac new` scaffolds one. The library has no releases, so a workflow depends on a
+        clone by path.
 
 thinking:
   title: How almanac thinks about maintenance
@@ -80,10 +79,10 @@ thinking:
       href: /docs/how-it-works/
     - title: Assume the agent gets fooled
       body: >-
-        A build log is text a stranger wrote. Text from outside is a type of its own, and code
-        that formats it into a prompt does not compile. Whatever reads it holds no secrets, has no
-        general network access, and can only call into a sandbox. A model's answer can stop a
-        change, and only deterministic evidence lets one through.
+        A build log is text a stranger wrote. Text from outside is a type of its own, and a
+        workflow that puts it in a prompt's instructions does not compile. Whatever reads it
+        holds no secrets, has no general network access, and can only call into a sandbox. A
+        model's answer can stop a change, and only deterministic evidence lets one through.
       href: /docs/keeping-agents-safe/
     - title: Checks decide, and almanac never merges
       body: >-
@@ -102,13 +101,12 @@ quickstart:
       prompt: true
     - title: Build it
       body: >-
-        From a clone, because there are no releases yet. `mise install` brings the Rust toolchain.
+        From a clone, because there are no releases yet. `mise install` brings the Go toolchain.
       code: |-
         git clone https://github.com/steading-ai/almanac
         cd almanac
         mise install
-        cd almanacs/renovate
-        cargo build --release
+        mise exec -- go build -o bin/ ./almanacs/renovate/cmd/almanac-renovate
     - title: Point it at your account
       body: >-
         A GitHub token is all this needs: no database, no GitHub App, no model credential.
@@ -125,14 +123,14 @@ quickstart:
         One line for every open Renovate pull request, with its state and the reason.
         [Report states](/docs/report-states/) says what each state means and who acts on it.
       code: |-
-        target/release/almanac-renovate report
+        bin/almanac-renovate report
     - title: See what it would act on
       body: >-
         This takes each pull request that needs attention through the real workflow. A run that
-        would repair something stops at `read-only: an agent would run here`, which is the point
-        where it would spend money.
+        would repair something stops at `read-only: a model would be called here`, which is the
+        point where it would spend money.
       code: |-
-        target/release/almanac-renovate backfill --dry-run
+        bin/almanac-renovate backfill --dry-run
     - title: Let it act
       body: >-
         Going live takes a host and a GitHub App.
@@ -160,7 +158,7 @@ instead: >-
   person when it can't, and leaves the merge to Renovate and the repository's own rules.
 
 # No `pairs`: almanacs/renovate sends nothing to another Steading project. The library's
-# skift::SkiftTracker files work and questions in skift for a workflow that is given one.
+# skift.NewTracker files work and questions in skift for a workflow that is given one.
 
 docs:
   order:
@@ -170,10 +168,13 @@ docs:
     - deploying
     - writing-workflows
     - operating
+    - switching-from-rust
+    - comparing
     - commands
     - configuration
     - report-states
     - authoring-reference
+    - safety-rules
     - glossary
     - how-it-works
     - keeping-agents-safe

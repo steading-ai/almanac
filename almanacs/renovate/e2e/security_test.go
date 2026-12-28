@@ -12,9 +12,8 @@ import (
 	"github.com/ivy/almanac/simforge"
 )
 
-// These specs drive security_fixes, which no Rust end-to-end test does: a security update is
-// held, checked against its advisory and its package, and read by the reviewer through the
-// real claude CLI.
+// These specs drive security_fixes: a security update is held, checked against its advisory and
+// its package, and read by the reviewer through the real claude CLI.
 var _ = Describe("The Renovate almanac's security fixes, end to end", Label("e2e"), func() {
 	// secure holds a release of tar that fixes its advisory, and locked one of lodash that also
 	// adds an install script.

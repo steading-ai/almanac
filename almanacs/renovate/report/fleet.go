@@ -53,8 +53,9 @@ type Fleet struct {
 	Repositories []Repository `json:"repositories"`
 }
 
-// MarshalJSON writes the report with every object's keys in order, as the Rust report prints
-// them, so the two can be compared byte for byte.
+// MarshalJSON writes the report with every object's keys in order, so two reports
+// of the same fleet are the same bytes. The Rust report printed them so too, and
+// docs/comparing.md sets one beside the other.
 func (f Fleet) MarshalJSON() ([]byte, error) {
 	type fields Fleet
 	plain, err := json.Marshal(fields(f))

@@ -1,5 +1,5 @@
 // Package prompts holds agents' instructions that are fixed once the binary has started, and
-// ones that something could choose while it runs: Rust's prompt_is_not_a_runtime_value.
+// ones that something could choose while it runs: the case prompt_is_not_a_runtime_value.
 package prompts
 
 import (

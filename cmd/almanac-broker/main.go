@@ -23,7 +23,7 @@ import (
 	"github.com/ivy/almanac/diag"
 )
 
-// defaultListen is the Go broker's address, beside the Rust broker's 8787.
+// defaultListen is the broker's address. An almanac's own default is the next port up.
 const defaultListen = "127.0.0.1:8789"
 
 // stopGrace is how long requests in flight get once asked to stop. systemd

@@ -16,9 +16,9 @@ func order(ecosystem, a, b string) any {
 	return o
 }
 
-// Edge cases beyond validate.rs. Each expected answer is what the Rust crate's compare, on
-// semver 1.0.28, returns for the same input.
-var _ = DescribeTable("Compare agrees with the Rust implementation",
+// Each expected answer was recorded from another implementation, the semver crate 1.0.28, for
+// the same input.
+var _ = DescribeTable("Compare, at the edges of a version's syntax",
 	func(ecosystem, a, b string, want any) {
 		Expect(order(ecosystem, a, b)).To(Equal(want))
 	},

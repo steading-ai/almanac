@@ -1,29 +1,29 @@
-# Safety rules in Go
+# Safety rules
 
-The Rust almanac proves its safety rules with compile-fail cases in [`crates/fails/tests/ui/`](../crates/fails/tests/ui/): each file is a workflow, or a part of one, that `rustc` must refuse. This page says what each case became in the Go almanac, when it is refused, and which Go spec proves it. [ADR 3](adrs/0003-go-and-a-workflow-model.md) explains why: a workflow is a model built by a Go DSL, so a rule is now a Go type error, a finding of the `hostilevet` analyzer, or a refusal by the checker or the vocabulary when the binary starts.
+Every way of breaking a safety rule that Almanac knows about has a name, called a case. This page says how each case is refused, when, and which spec proves it. [ADR 3](adrs/0003-go-and-a-workflow-model.md) explains the design: a workflow is a model built by a Go DSL, so a rule is a Go type error, a finding of the `hostilevet` analyzer, or a refusal by the checker or the vocabulary when the binary starts.
 
-`docs/safety_rules_test.go` fails if a case in `crates/fails/tests/ui/` has no row here, if a row names a spec file that does not exist or does not mention the case, or if a row that fires at run time or is weakened does not say why.
+`docs/safety_rules_test.go` fails if a package's `safety_test.go` names a case that has no row here, if a row names a spec file that does not exist or does not mention the case, or if a row that fires at run time or is weakened does not say why.
 
-## What a case can become
+## How a case can be refused
 
-- **type error**: the Go compiler refuses it, so `make go-lint` does.
-- **hostilevet**: [`tools/hostilevet`](../tools/hostilevet/taint/taint.go) refuses it in `make go-lint`.
-- **checker**: [`check.Check`](../check/check.go) refuses the model with a code from [`docs/errors-go/`](errors-go/). Every almanac runs it on every model before it starts, and a workflow's spec runs it in `make go-check`.
+- **type error**: the Go compiler refuses it, so `make lint` does.
+- **hostilevet**: [`tools/hostilevet`](../tools/hostilevet/taint/taint.go) refuses it in `make lint`.
+- **checker**: [`check.Check`](../check/check.go) refuses the model with a code from [`docs/errors/`](errors/). Every almanac runs it on every model before it starts, and a workflow's spec runs it in `make check`.
 - **start-up**: the vocabulary refuses the part, or the prompt fails to parse, when the binary starts, before any event.
 - **run time**: refused when a run reaches it. Each such row says why it is not refused earlier.
-- **weakened**: the specific check is gone. The row says what still holds.
+- **weakened**: nothing refuses the whole case early. The row says what still holds.
 - **not applicable**: Go has nothing the case could be written in.
 
 "Fires" is the earliest point the usual way of writing the case is refused: `build`, `start-up`, `run time`, or `never` for a case that cannot be written.
 
-## Compile-fail cases
+## Refused cases
 
 | Case | Becomes | Fires | Proved by | Note |
 |---|---|---|---|---|
 | `call_model_without_cx` | type error | build | [`dsl/safety_test.go`](../dsl/safety_test.go) | `agent.Pass` has an unexported field, so only package agent issues one, through `agent.Call.Run`, which the run's context calls. A zero `Pass` compiles, and `harness/claude` refuses it. |
 | `cannot_read_without_prompt` | start-up | start-up | [`vocab/safety_test.go`](../vocab/safety_test.go) | A prompt is part of an agent's declaration, so no call can leave it out. The vocabulary refuses an agent whose prompt was never parsed. |
 | `capturing_narrow` | hostilevet | build | [`narrowing.go`](../tools/hostilevet/taint/testdata/narrowing/narrowing.go) | `hostile.Narrow` takes a declared function, never a function literal, a function value or a bound method. |
-| `checked_cannot_be_deserialized` | weakened | build | [`effect/safety_test.go`](../effect/safety_test.go), [`vocab/safety_test.go`](../vocab/safety_test.go), [`testdata/writes`](../tools/hostilevet/taint/testdata/writes/writes.go) | Decoding straight into a `patch.Checked` is refused by staticcheck (SA9005) in `make go-lint`. A record holding one decodes it as the zero value, and `effect.Plan` refuses that at run time, so nothing is pushed: Go cannot make a field undecodable. A model never holds one: the engine keeps the checked patch in memory. Nothing else can push a patch that was not checked: hostilevet refuses calling a Forge or Tracker method, or one a type parameter could make into one, anywhere but in package `runtime`, which delivers what `effect.Plan` accepted, and the vocabulary refuses, at start-up, an observer, publish-time source or scan that needs `effect.Forge`, `effect.Tracker` or `effect.Sweep`. Where hostilevet does not run, a workflow written as Go functions that requires a Forge can still push for itself. |
+| `checked_cannot_be_deserialized` | weakened | build | [`effect/safety_test.go`](../effect/safety_test.go), [`vocab/safety_test.go`](../vocab/safety_test.go), [`testdata/writes`](../tools/hostilevet/taint/testdata/writes/writes.go) | Decoding straight into a `patch.Checked` is refused by staticcheck (SA9005) in `make lint`. A record holding one decodes it as the zero value, and `effect.Plan` refuses that at run time, so nothing is pushed: Go cannot make a field undecodable. A model never holds one: the engine keeps the checked patch in memory. Nothing else can push a patch that was not checked: hostilevet refuses calling a Forge or Tracker method, or one a type parameter could make into one, anywhere but in package `runtime`, which delivers what `effect.Plan` accepted, and the vocabulary refuses, at start-up, an observer, publish-time source or scan that needs `effect.Forge`, `effect.Tracker` or `effect.Sweep`. Where hostilevet does not run, a workflow written as Go functions that requires a Forge can still push for itself. |
 | `checked_cannot_be_forged` | type error | build | [`dsl/safety_test.go`](../dsl/safety_test.go) | `patch.Checked` has only unexported fields, so only `patch.Policy.Check` makes one. |
 | `cooled_cannot_be_copied` | weakened | never | [`cooled/safety_test.go`](../cooled/safety_test.go) | Go copies any value. A copy proves what the check proved, about the same release, and nothing makes a proof a check did not. A model never holds the proof: the engine keeps it in memory for the fixer step. |
 | `cooled_cannot_be_deserialized` | weakened | build | [`cooled/safety_test.go`](../cooled/safety_test.go) | As `checked_cannot_be_deserialized`: staticcheck refuses decoding straight into a `cooled.Cooled`, a record holding one decodes it as the zero value, and a fixer refuses that at run time. |
@@ -75,11 +75,12 @@ The Rust almanac proves its safety rules with compile-fail cases in [`crates/fai
 | `untrusted_in_clean` | hostilevet | build | [`shapes.go`](../tools/hostilevet/taint/testdata/shapes/shapes.go), [`vocab/safety_test.go`](../vocab/safety_test.go) | As `string_in_clean`, for a hostile value inside a clean type. |
 | `untrusted_patch_to_push` | type error | build | [`dsl/safety_test.go`](../dsl/safety_test.go), [`check/safety_test.go`](../check/safety_test.go) | `dsl.Push` takes the check_patch outcome, and `effect.Push` a `patch.Checked`. An edited model is refused with `almanac::model::push_unchecked`. |
 | `worker_output_must_be_clean` | hostilevet | build | [`shapes.go`](../tools/hostilevet/taint/testdata/shapes/shapes.go), [`vocab/safety_test.go`](../vocab/safety_test.go) | hostilevet refuses a worker whose answer type could hold free text, and the vocabulary refuses it at start-up. |
-| `workflow_must_be_async` | not applicable | never | | Go has no async functions, and a workflow is a model with no function to mark. The engine walks it with the run's context. |
 | `wrong_event_type` | type error | build | [`dsl/safety_test.go`](../dsl/safety_test.go), [`check/safety_test.go`](../check/safety_test.go) | A step's input is typed by the event handle. A handle naming another event's type is refused with `almanac::model::wrong_type`. |
 | `wrong_prompt_for_agent` | not applicable | never | [`dsl/safety_test.go`](../dsl/safety_test.go) | No call takes a prompt: it is bound when the agent is declared, and passing one is a type error. The checker fills only that prompt's variables. |
 
-## Pass cases
+## Accepted cases
+
+Code that must keep compiling, and the holes.
 
 | Case | Becomes | Proved by | Note |
 |---|---|---|---|
@@ -90,14 +91,14 @@ The Rust almanac proves its safety rules with compile-fail cases in [`crates/fai
 | `ok_checked_patch_to_push` | accepted | [`dsl/safety_test.go`](../dsl/safety_test.go), [`check/safety_test.go`](../check/safety_test.go) | |
 | `ok_fixer_with_cooled` | accepted | [`dsl/safety_test.go`](../dsl/safety_test.go), [`check/safety_test.go`](../check/safety_test.go) | |
 | `ok_narrow_to_bool` | accepted | [`dsl/safety_test.go`](../dsl/safety_test.go), [`narrowing.go`](../tools/hostilevet/taint/testdata/narrowing/narrowing.go) | |
-| `ok_workflow_macro` | accepted | [`dsl/safety_test.go`](../dsl/safety_test.go) | |
+| `ok_workflow` | accepted | [`dsl/safety_test.go`](../dsl/safety_test.go) | |
 
 ## Holes
 
 The ways out of a rule that Go still allows. Each one hostilevet accepts is in [`testdata/holes`](../tools/hostilevet/taint/testdata/holes/holes.go), which fails if hostilevet starts to refuse it.
 
-- **Serialized to text.** `json.Marshal` of a hostile value, then `string(...)`, is text holding the value, as Rust's `hole_serialize_to_text`.
-- **Read by index.** A narrowing function told where to look, by a package variable or by text joined in front, reads the text a bit at a time, as Rust's `hole_narrow_reads_by_index`.
+- **Serialized to text.** `json.Marshal` of a hostile value, then `string(...)`, is text holding the value (`hole_serialize_to_text`).
+- **Read by index.** A narrowing function told where to look, by a package variable or by text joined in front, reads the text a bit at a time (`hole_narrow_reads_by_index`).
 - **Passed on.** A function given to `Map`, `Narrow` or `Classify` may hand the raw text to a function hostilevet does not analyze, such as a helper that stores it, `maps.Copy`, or a method such as `sync.Map.Store`.
 - **Stored through a local.** A function given to `Map`, `Narrow` or `Classify` may store the raw text in a local map or slice that is the same one as a package variable's.
 - **Spelled out.** Such a function may store the text's characters or bytes one by one, because each is a number and not text.

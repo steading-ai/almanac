@@ -2,12 +2,12 @@
 
 Almanac keeps your repositories maintained. When a Renovate pull request breaks the build, it reads the failure, repairs it in a sandbox, and pushes the fix to the pull request, so the update can merge with nobody looking at it. When it cannot help, it says why and asks you on the pull request.
 
-It is a Rust library for writing small, self-contained programs like that one, called almanacs. Behaviour is code you can test, and a model is called only where judgment or repair is needed.
+It is a Go library for writing small, self-contained programs like that one, called almanacs. Behaviour is code you can test, and a model is called only where judgment or repair is needed.
 
 Almanac is a component of [Steading](https://stead.ing/), a suite of software where you start with what you need and swap pieces out. Its role in the suite is to watch the world and get eventful things into [skift](https://github.com/steading-ai/skift), where other components do the agentic work. The [wiki's almanac page](https://github.com/steading-ai/wiki/blob/main/pages/almanac.md) has that role and where Almanac is going.
 
 > [!NOTE]
-> Early. This first iteration, in Rust, is built and in use, and there are no releases yet. You build from a clone. It works with GitHub and Claude today. It duplicates parts of the Steading suite instead of integrating with them, and will be rewritten in Go against the other components.
+> Early. There are no releases yet, so you build from a clone. It works with GitHub and Claude today, and duplicates parts of the Steading suite instead of integrating with them. The first iteration was in Rust: if you run that one, see [Switch from the Rust almanac](docs/switching-from-rust.md).
 
 ## What it does
 
@@ -32,38 +32,22 @@ Almanac is for one person or a small team with a lot of repositories. You are "t
 
 ## What a workflow looks like
 
-```rust
-#[workflow(
-    on = PullRequestChanged,
-    key = "{repo}:{sha}",
-    intent = "Hold a draft pull request, and let it through once it is ready.",
-    may = [Attest],
-    runs_per_hour = 10,
-    decide = policy,
-)]
-pub async fn hold_drafts(_cx: &Cx, event: &PullRequestChanged) -> Result<Facts, Halt> {
-    Ok(Facts {
-        repo: event.repo.clone(),
-        sha: event.sha.clone(),
-        draft: event.draft,
-    })
-}
+```go
+var HoldDraftsModel = Define("hold-drafts",
+	Intent("Hold a draft pull request, and let it through once it is ready."),
+	On(changed),
+	Key(repo, sha),
+	May(Attests),
+	Limits(PerHour(10)),
 
-pub fn policy(facts: &Facts) -> Vec<Effect> {
-    let state = match facts.draft {
-        true => AttestState::Pending,
-        false => AttestState::Success,
-    };
-    vec![Effect::Attest {
-        context: "demo/ready",
-        state,
-        repo: facts.repo.clone(),
-        sha: facts.sha.clone(),
-    }]
-}
+	Decide("readiness", "Is the pull request ready?",
+		Rule("draft", "Still a draft", draft.Is(marked), Attest("demo/ready", Pending, repo, sha)),
+		Otherwise("ready", "Ready for review", Attest("demo/ready", Success, repo, sha)),
+	),
+)
 ```
 
-The function gathers facts, and `policy` decides from them. A workflow can only do what `may` lists, and text an attacker could have written will not compile into a decision.
+A workflow is data: steps that gather facts, and rules that decide from them. It can only do what `May` lists, or the program does not start. Text an attacker could have written has a type of its own, and testing it as if it were a fact does not compile.
 
 ## Documentation
 
@@ -74,6 +58,7 @@ The function gathers facts, and `policy` decides from them. A workflow can only 
 - [Run Almanac on your repositories](docs/deploying.md)
 - [Write a workflow for real pull requests](docs/writing-workflows.md)
 - [Stop Almanac, or find out what it did](docs/operating.md)
+- [Switch from the Rust almanac](docs/switching-from-rust.md)
 
 **Look something up**
 
@@ -81,6 +66,7 @@ The function gathers facts, and `policy` decides from them. A workflow can only 
 - [Configuration and limits](docs/configuration.md)
 - [Authoring API](docs/authoring-reference.md)
 - [Report states](docs/report-states.md)
+- [Safety rules](docs/safety-rules.md), and what refuses each way of breaking one
 - [Glossary](docs/glossary.md)
 
 **Understand it**

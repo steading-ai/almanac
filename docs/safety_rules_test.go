@@ -44,16 +44,23 @@ func rows(page, heading string) []row {
 	return out
 }
 
-// cases are the Rust cases in crates/fails/tests/ui/dir, by name.
-func cases(dir string) []string {
-	files, err := filepath.Glob(filepath.Join("..", "crates", "fails", "tests", "ui", dir, "*.rs"))
+// caseName is where a spec names a case: as a table entry, or in brackets in an It.
+var caseName = regexp.MustCompile(`Entry\("([a-z]+(?:_[a-z]+)+)"|\(([a-z]+(?:_[a-z]+)+)\)`)
+
+// proven are the cases the packages' safety specs name.
+func proven() []string {
+	files, err := filepath.Glob(filepath.Join("..", "*", "safety_test.go"))
 	Expect(err).NotTo(HaveOccurred())
-	var names []string
+	var out []string
 	for _, file := range files {
-		names = append(names, strings.TrimSuffix(filepath.Base(file), ".rs"))
+		source, err := os.ReadFile(file)
+		Expect(err).NotTo(HaveOccurred())
+		for _, found := range caseName.FindAllStringSubmatch(string(source), -1) {
+			out = append(out, found[1]+found[2])
+		}
 	}
-	Expect(names).NotTo(BeEmpty())
-	return names
+	Expect(out).NotTo(BeEmpty())
+	return slices.Compact(slices.Sorted(slices.Values(out)))
 }
 
 func names(rs []row) []string {
@@ -87,18 +94,14 @@ var _ = Describe("docs/safety-rules.md", func() {
 	}
 	page := string(source)
 
-	It("has one row for each Rust compile-fail case", func() {
-		listed := names(rows(page, "Compile-fail cases"))
-		Expect(listed).To(ConsistOf(cases("fail")))
+	It("has one row for each case a safety spec names", func() {
+		listed := names(slices.Concat(rows(page, "Refused cases"), rows(page, "Accepted cases")))
+		Expect(listed).To(ContainElements(proven()))
 		Expect(slices.Compact(slices.Sorted(slices.Values(listed)))).To(HaveLen(len(listed)), "a case has two rows")
 	})
 
-	It("has one row for each Rust pass case", func() {
-		Expect(names(rows(page, "Pass cases"))).To(ConsistOf(cases("pass")))
-	})
-
 	It("says when each case fires, and why one that fires at run time, or is weakened, is not refused earlier", func() {
-		for _, r := range rows(page, "Compile-fail cases") {
+		for _, r := range rows(page, "Refused cases") {
 			Expect(r.becomes).To(BeElementOf("type error", "hostilevet", "checker", "start-up", "run time", "weakened", "not applicable"), r.name)
 			Expect(r.fires).To(BeElementOf("build", "start-up", "run time", "never"), r.name)
 			if r.fires == "run time" {
@@ -114,7 +117,7 @@ var _ = Describe("docs/safety-rules.md", func() {
 	})
 
 	It("names, for each case, specs that exist and mention it", func() {
-		for _, r := range slices.Concat(rows(page, "Compile-fail cases"), rows(page, "Pass cases")) {
+		for _, r := range slices.Concat(rows(page, "Refused cases"), rows(page, "Accepted cases")) {
 			expectProof(r)
 		}
 	})

@@ -30,11 +30,10 @@ import (
 //		almanactest.Conformance(func(context.Context) storetest.Open { ... })
 //	})
 //
-// They port the runtime scenarios of the Rust tests in crates/definitions/tests and
-// almanacs/renovate/tests, named as those tests are. They run the sample workflows in
-// almanactest/definitions through the engine, as the Rust tests run the Rust samples, and
-// workflows written by hand as workflow.Coded values where a Rust test writes its own. A spec needing PostgreSQL carries the db label, so wrap the call for
-// PostgreSQL in a container labelled db.
+// They run the sample workflows in almanactest/definitions through the engine, and workflows
+// written by hand as workflow.Coded values where a scenario needs what a model cannot say. A
+// spec needing PostgreSQL carries the db label, so wrap the call for PostgreSQL in a container
+// labelled db.
 //
 // Outage has the stores from fresh refuse everybody until restore. See Breaker for a store that
 // cannot be made to.

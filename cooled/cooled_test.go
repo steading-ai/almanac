@@ -25,7 +25,6 @@ func isCooled(published cooled.Published, minAge time.Duration) bool {
 	return ok
 }
 
-// Ports crates/almanac/tests/cooled.rs.
 var _ = Describe("Check", func() {
 	It("a release older than the cooldown is cooled", func() {
 		Expect(isCooled(at(2026, 11, 3, 11, 59), days3)).To(BeTrue())

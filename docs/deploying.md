@@ -7,7 +7,7 @@ This runs the broker and `almanac-renovate` as systemd user services on one host
 ## What you need
 
 - A host with Podman, PostgreSQL, the `claude` CLI, and a user with linger enabled: `loginctl enable-linger $USER`. Linger keeps user services running with no login session, which rootless Podman needs.
-- A public HTTPS ingress that forwards to `127.0.0.1:8787`. The broker listens only on loopback. Any reverse proxy or tunnel works, and the signature covers the body, so a path rewrite is safe.
+- A public HTTPS ingress that forwards to `127.0.0.1:8789`. The broker listens only on loopback. Any reverse proxy or tunnel works, and the signature covers the body, so a path rewrite is safe.
 - A credential for the model: an `ANTHROPIC_API_KEY`, or a token from `claude setup-token` as `CLAUDE_CODE_OAUTH_TOKEN`. If both are set the key is used. [ADR 1](adrs/0001-agent-sandbox.md) says how the two differ.
 
 ## 1. Build
@@ -85,7 +85,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now almanac-broker
 ```
 
-**Verify:** `curl -f http://127.0.0.1:8787/readyz`, then use **Recent Deliveries** on the App to send a ping. A signed delivery gets `202`.
+**Verify:** `curl -f http://127.0.0.1:8789/readyz`, then use **Recent Deliveries** on the App to send a ping. A signed delivery gets `202`.
 
 **Stop:** `systemctl --user stop almanac-broker`. GitHub records the failures, and catch-up scans cover them.
 
@@ -105,7 +105,7 @@ A read-only pass needs `ALMANAC_OWNER` and GitHub credentials: the App's, or `GI
 
 `report` has no `--repo`. It covers what its credentials can see, so an App installed on one repository reports on that repository, and a token reports on all of yours. `backfill --repo` fails if the credentials cannot see the repository you named.
 
-**Verify:** every open Renovate pull request has a state. A run that stops with `an agent would run here` is what a repair looks like at this stage.
+**Verify:** every open Renovate pull request has a state. A run that fails with `read-only: a model would be called here` is what a repair looks like at this stage.
 
 **Stop:** nothing is running.
 
@@ -119,7 +119,7 @@ Check that `almanac-renovate report` covers one repository. Then set `ALMANAC_MO
 systemctl --user enable --now almanac@almanac-renovate
 ```
 
-**Verify:** `curl -f http://127.0.0.1:8788/healthz`, and `journalctl --user -u almanac@almanac-renovate`. Watch one repair: `almanac/trust` goes `pending`, a commit lands on the pull request's branch, and the status becomes `success` once CI passes.
+**Verify:** `curl -f http://127.0.0.1:8790/healthz`, and `journalctl --user -u almanac@almanac-renovate`. Watch one repair: `almanac/trust` goes `pending`, a commit lands on the pull request's branch, and the status becomes `success` once CI passes.
 
 **Stop:** `systemctl --user stop almanac@almanac-renovate`. No new run starts, an in-flight run gets 30 seconds, and anything unfinished resumes on the next start. To stop writes while staying up, remove `ALMANAC_MODE=live` and restart.
 

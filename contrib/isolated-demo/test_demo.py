@@ -159,11 +159,11 @@ class DemoTests(unittest.TestCase):
     def test_base_environment_does_not_forward_auth(self):
         with patch.dict(os.environ, {"GITHUB_TOKEN": "real", "ANTHROPIC_API_KEY": "real",
                                      "GITHUB_APP_PRIVATE_KEY": "secret", "HTTP_PROXY": "remote",
-                                     "SSH_AUTH_SOCK": "/secret", "CARGO_TARGET_DIR": "/wrong",
+                                     "SSH_AUTH_SOCK": "/secret", "GOFLAGS": "-toolexec=/wrong",
                                      "BUILDAH_ISOLATION": "chroot", "CONTAINERS_CONF": "/runtime.conf"}):
             actual = demo.base_env()
         for name in ("GITHUB_TOKEN", "GITHUB_APP_PRIVATE_KEY", "ANTHROPIC_API_KEY", "HTTP_PROXY",
-                     "SSH_AUTH_SOCK", "CARGO_TARGET_DIR"):
+                     "SSH_AUTH_SOCK", "GOFLAGS"):
             self.assertNotIn(name, actual)
         self.assertEqual(actual["BUILDAH_ISOLATION"], "chroot")
         self.assertEqual(actual["CONTAINERS_CONF"], "/runtime.conf")

@@ -43,12 +43,10 @@ var _ = Describe("Ending a sandbox", func() {
 		return ctx
 	}
 
-	// crates/sandbox/src/podman.rs: ABANDON_LIMIT
 	It("gives up after 3s once the run is abandoned", func() {
 		Expect(sandbox.AbandonLimit).To(Equal(3 * time.Second))
 	})
 
-	// The Go half of crates/sandbox/tests/podman.rs a_sandbox_abandoned_by_a_stopping_service_is_gone:
 	// End returns only once the sandbox is gone, so a process exiting next cannot cut the stop short.
 	It("ends a sandbox whose run was abandoned, and returns once it is gone", func() {
 		sb.stopping = 100 * time.Millisecond

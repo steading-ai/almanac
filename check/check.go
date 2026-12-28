@@ -1,5 +1,5 @@
 // Package check refuses a workflow model that breaks a rule, before any event arrives. It runs
-// on every model when a binary starts and in a spec for every workflow, so `make go-check`
+// on every model when a binary starts and in a spec for every workflow, so `make check`
 // fails on a model the checker refuses. Each problem is a *diag.Error whose code names the rule
 // and whose message names the workflow, step and rule where it is broken.
 //

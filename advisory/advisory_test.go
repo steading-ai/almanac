@@ -27,7 +27,7 @@ func listing(ecosystem, pkg string, ranges ...advisory.Range) advisory.Advisory 
 	}
 }
 
-var _ = Describe("Validate, beyond validate.rs", func() {
+var _ = Describe("Validate, for the rest of what it decides", func() {
 	It("matches the ecosystem in any case, and the package exactly", func() {
 		a := listing("PyPI", "requests", advisory.Range{Introduced: slugRef("2.0"), Fixed: slugRef("2.31.0")})
 		Expect(advisory.Validate(a, "pypi", "requests", "2.30", "2.31")).To(Equal(advisory.Valid))

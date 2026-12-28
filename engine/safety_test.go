@@ -43,7 +43,7 @@ func (noPackages) Package(context.Context, hostile.Slug) (hostile.Slug, error) {
 	return hostile.Slug{}, nil
 }
 
-var _ = Describe("The engine, for the Rust compile-fail cases", func() {
+var _ = Describe("The engine, for the safety cases", func() {
 	It("refuses a scan that found another event, before anything is ingested (scan_returns_the_wrong_event)", func() {
 		w := linked.Clone()
 		w.Scan = otherScan.Name()

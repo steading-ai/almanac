@@ -12,13 +12,13 @@ Code does everything code can do. A model is called only for work that needs jud
 
 Workflows, policy, capabilities, and allowed effects are compiled into the binary. Runtime configuration sets limits and addresses, and can only lower what the binary declares.
 
-**Says no to:** YAML workflow definitions, prompts as the definition of behaviour, a config key that names a capability or an effect, and secrets in the config file.
+**Says no to:** workflow definitions loaded from YAML, prompts as the definition of behaviour, a config key that names a capability or an effect, and secrets in the config file.
 
 ## 3. Hostile text is a type
 
-Everything observed from outside is `Untrusted`. It leaves taint only by narrowing to a closed set of values, and it never reaches a prompt's instructions. Agent output counts as observed.
+Everything observed from outside is a `hostile.Of`. It leaves taint only by narrowing to a closed set of values, and it never reaches a prompt's instructions. Agent output counts as observed.
 
-**Says no to:** a bare `String` in an event type, string-formatting observed text into a prompt, treating a model's summary as clean because an agent wrote it, and a public accessor on `Untrusted`.
+**Says no to:** a bare `string` in an event type, string-formatting observed text into a prompt, treating a model's summary as clean because an agent wrote it, and a public accessor on `hostile.Of`.
 
 ## 4. A model can veto, never approve
 
@@ -54,13 +54,13 @@ Effects are a small closed set, and merging is not one of them. Almanac publishe
 
 A person or an agent should be able to act on an error without reading the source. Every error says what happened, why it matters, and what to do next, with a stable code and a machine-readable form.
 
-**Says no to:** a bare `unwrap` on a path reachable from input, an error that names no next step, and messages that differ between human and machine output in substance.
+**Says no to:** a panic on a path reachable from input, an error that names no next step, and messages that differ between human and machine output in substance.
 
 ## 10. Reuse before building, generate before hand-writing
 
 Integrations stay cheap. Types come from published specs where they exist, projected down to the fields a workflow uses, and hand-written declarations are the escape hatch. Dependencies favour maturity over novelty.
 
-**Says no to:** hand-writing what a spec defines, generating a whole API surface nobody uses, a young crate where a mature one does the job, and a framework where a function would do.
+**Says no to:** hand-writing what a spec defines, generating a whole API surface nobody uses, a young module where a mature one does the job, and a framework where a function would do.
 
 ## 11. Everything testable without the outside world
 
