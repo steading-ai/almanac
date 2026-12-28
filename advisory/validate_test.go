@@ -22,7 +22,7 @@ import (
 const sdk = "@modelcontextprotocol/sdk"
 
 // fixture is a real cve.now entry, shared with the Rust crate.
-const fixture = "../crates/advisory/fixtures/cve-now-entry.json"
+const fixture = "testdata/cve-now-entry.json"
 
 // feed serves the fixture as cve.now would, and 404 for anything it does not know.
 func feed() *advisory.CveNow {

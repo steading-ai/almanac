@@ -24,7 +24,7 @@ import (
 const (
 	repo = "owner/repo"
 	// fixture is a real pull_request.opened delivery, kept by the Rust implementation.
-	fixture = "../../crates/definitions/fixtures/renovate-pr-opened.json"
+	fixture = "testdata/renovate-pr-opened.json"
 )
 
 // delivery is one webhook as a receiver saw it.

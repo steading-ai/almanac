@@ -20,7 +20,7 @@ import (
 )
 
 // The Rust registry's recorded answers, read in place.
-const fixtures = "../crates/registry/fixtures"
+const fixtures = "testdata"
 
 func fixture(name string) []byte {
 	content, err := os.ReadFile(filepath.Join(fixtures, name))

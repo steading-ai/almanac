@@ -34,7 +34,7 @@ const (
 	repo = "owner/repo"
 	head = "0123456789abcdef0123456789abcdef01234567"
 	// fixture is a real pull_request.opened delivery, kept by the Rust implementation.
-	fixture = "../../crates/definitions/fixtures/renovate-pr-opened.json"
+	fixture = "../../github/events/testdata/renovate-pr-opened.json"
 	// injection is text an attacker controls.
 	injection = definitions.Injection
 	opened    = "github.pull_request.opened"
