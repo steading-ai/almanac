@@ -4,6 +4,23 @@ Almanac was first written in Rust, and is now written in Go ([ADR 3](adrs/0003-g
 
 Go runs read-only beside Rust first, and then takes over.
 
+## Hand this to your agent
+
+Paste this into an agent that can run commands on the host:
+
+```text
+Move my Almanac deployment from the Rust version to the Go one, following
+https://almanac.stead.ing/docs/switching-from-rust/ section by section.
+
+First look at what is installed (binaries, systemd user units, env files and
+databases) and tell me where it differs from the page. Run each section's
+Verify step and stop if one fails. Never run both versions live at once. Do
+not start the switch until I have seen the read-only results and said yes.
+Keep the Rust binaries and database so that we can go back.
+```
+
+A Go binary pointed at a Rust database refuses to start and leaves it unchanged, so a rebuild from a newer checkout can't switch you by accident.
+
 **Keep your Rust binaries.** This repository no longer holds the Rust code, so the Rust `almanac-broker` and `almanac-renovate` you have installed are what you go back to. If you have lost them, build them from a checkout of commit `5ce02a7`, from before the Rust code was removed:
 
 ```bash

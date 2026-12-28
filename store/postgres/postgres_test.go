@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/ivy/almanac/deliveries"
+	"github.com/ivy/almanac/diag"
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/internal/pgtest"
 	"github.com/ivy/almanac/store"
@@ -38,6 +40,34 @@ var _ = Describe("The PostgreSQL store", Label("db"), func() {
 	storetest.Conformance(func(ctx context.Context) storetest.Open {
 		pool := migrated(ctx)
 		return func(scope string) store.Store { return postgres.New(pool, scope) }
+	})
+
+	It("refuses a Rust almanac's database and leaves it as it was", func(ctx SpecContext) {
+		pool, err := pgxpool.New(ctx, pgtest.Database())
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(pool.Close)
+		_, err = pool.Exec(ctx, "CREATE TABLE _sqlx_migrations (version bigint); CREATE TABLE runs (id bigint)")
+		Expect(err).NotTo(HaveOccurred())
+
+		err = postgres.Migrate(ctx, pool)
+
+		var reported *diag.Error
+		Expect(errors.As(err, &reported)).To(BeTrue())
+		Expect(reported.Code).To(Equal(diag.StoreRust))
+		var added bool
+		Expect(pool.QueryRow(ctx, "SELECT to_regclass('store_schema_version') IS NOT NULL").Scan(&added)).To(Succeed())
+		Expect(added).To(BeFalse())
+	})
+
+	It("migrates a database another program also keeps with sqlx", func(ctx SpecContext) {
+		pool, err := pgxpool.New(ctx, pgtest.Database())
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(pool.Close)
+		_, err = pool.Exec(ctx, "CREATE TABLE _sqlx_migrations (version bigint)")
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(postgres.Migrate(ctx, pool)).To(Succeed())
+		Expect(postgres.Migrate(ctx, pool)).To(Succeed())
 	})
 
 	It("accepts a redelivery of a delivery that failed to persist", func(ctx SpecContext) {

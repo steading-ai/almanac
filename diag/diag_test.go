@@ -30,6 +30,7 @@ func samples() []*diag.Error {
 		diag.NotACommand("g", "u"),
 		diag.MissingProviders(nil),
 		diag.Store(errors.New("s")),
+		diag.RustDatabase(),
 		diag.UnreadableInput("p", cause),
 		diag.InvalidJSON("p", cause),
 		diag.NotAReport("p", "q"),

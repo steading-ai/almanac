@@ -78,6 +78,21 @@ var _ = Describe("The deliveries log", Label("db"), func() {
 		Expect(logged[0].Delivery).To(Equal(d))
 	})
 
+	It("refuses the log a Rust almanac keeps", func(ctx SpecContext) {
+		url := database()
+		pool, err := pgxpool.New(ctx, url)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(pool.Close)
+		_, err = pool.Exec(ctx, "CREATE TABLE _sqlx_migrations (version bigint); CREATE TABLE deliveries (seq bigint)")
+		Expect(err).NotTo(HaveOccurred())
+
+		_, err = deliveries.Connect(ctx, url)
+
+		var reported *diag.Error
+		Expect(errors.As(err, &reported)).To(BeTrue())
+		Expect(reported.Code).To(Equal(diag.StoreRust))
+	})
+
 	It("is migrated by any number of processes at once", func(ctx SpecContext) {
 		url := database()
 		var wg sync.WaitGroup
