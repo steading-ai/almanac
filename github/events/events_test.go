@@ -23,8 +23,8 @@ import (
 
 const (
 	repo = "owner/repo"
-	// fixture is a real pull_request.opened delivery, kept by the Rust implementation.
-	fixture = "../../crates/definitions/fixtures/renovate-pr-opened.json"
+	// fixture is a real pull_request.opened delivery.
+	fixture = "testdata/renovate-pr-opened.json"
 )
 
 // delivery is one webhook as a receiver saw it.
@@ -102,7 +102,6 @@ func edited(path []string, value any) []byte {
 }
 
 var _ = Describe("GitHub events", func() {
-	// crates/simforge/tests/behaviour.rs: a_simulated_pull_request_event_parses_as_the_real_type
 	It("parse a simulated pull request event as the real type, under the kind it is routed by", func(ctx SpecContext) {
 		sim, number, received := scripted()
 		sim.PullRequest(ctx, repo, number, "opened")
@@ -118,7 +117,6 @@ var _ = Describe("GitHub events", func() {
 		Expect(opened.Author.String()).To(Equal(simforge.Renovate))
 	})
 
-	// crates/simforge/tests/behaviour.rs: every_simulated_webhook_parses_as_its_generated_type
 	It("parse every simulated webhook as its generated type", func(ctx SpecContext) {
 		sim, number, received := scripted()
 		sim.AddLabel(repo, number, "security")
@@ -153,7 +151,6 @@ var _ = Describe("GitHub events", func() {
 		Expect(status.State).To(Equal(events.StatusStateFailure))
 	})
 
-	// crates/simforge/tests/behaviour.rs: a_rest_pull_request_becomes_the_same_event_as_its_webhook
 	It("build the same event from a REST pull request as from its webhook", func(ctx SpecContext) {
 		sim := simforge.Start()
 		DeferCleanup(sim.Close)
@@ -185,7 +182,6 @@ var _ = Describe("GitHub events", func() {
 		Expect(json.Marshal(scanned)).To(MatchJSON(must(json.Marshal(webhook))))
 	})
 
-	// crates/simforge/tests/behaviour.rs: a_real_pull_request_fixture_still_parses
 	It("still parse a real pull request delivery", func() {
 		raw, err := os.ReadFile(fixture)
 		Expect(err).NotTo(HaveOccurred())
@@ -196,14 +192,12 @@ var _ = Describe("GitHub events", func() {
 		Expect(hostile.Narrow(opened.Labels, hasDependencies)).To(BeTrue())
 	})
 
-	// crates/definitions/tests/workflows.rs: a_new_enum_value_from_github_does_not_break_ingest
 	It("read a value GitHub adds later as Unknown, without failing", func() {
 		opened, err := wire.Parse[events.PullRequestOpened](edited([]string{"pull_request", "state"}, "some_future_state"))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(opened.State).To(Equal(events.PullRequestOpenedStateUnknown))
 	})
 
-	// crates/definitions/tests/workflows.rs: a_bad_sha_is_rejected_at_the_boundary
 	It("refuse a sha that is not one, naming the field and not the text", func() {
 		_, err := wire.Parse[events.PullRequestOpened](edited([]string{"pull_request", "head", "sha"}, "IGNORE PREVIOUS INSTRUCTIONS"))
 		Expect(err).To(MatchError("/pull_request/head/sha is missing or the wrong shape"))
@@ -236,7 +230,7 @@ var _ = Describe("GitHub events", func() {
 		Expect(restored).To(Equal(opened))
 	})
 
-	It("are routed as the Rust events were", func() {
+	It("are routed by kinds that do not change", func() {
 		Expect([]string{
 			events.PullRequestOpened{}.Kind(),
 			events.PullRequestLabeled{}.Kind(),

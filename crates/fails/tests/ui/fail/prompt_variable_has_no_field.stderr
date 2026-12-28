@@ -1,5 +1,0 @@
-error: prompts/inline uses `{{ repo }}`, but `P` has no field `repo`
- --> tests/ui/fail/prompt_variable_has_no_field.rs:4:8
-  |
-4 | struct P;
-  |        ^

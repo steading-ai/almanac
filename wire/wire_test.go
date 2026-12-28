@@ -132,7 +132,6 @@ func bodyIs(body *string) bool { return body != nil && *body == "details" }
 func absent(body *string) bool { return body == nil }
 
 var _ = Describe("Payload", func() {
-	// crates/almanac/src/wire.rs: a_malformed_field_is_named_and_its_hostile_value_is_not_repeated
 	It("names a malformed field and does not repeat its hostile value", func() {
 		expectMalformed(payload(func(v map[string]any) { v["number"] = injection }), "/number")
 	})

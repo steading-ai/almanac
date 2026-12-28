@@ -14,7 +14,7 @@ import (
 type Code string
 
 // Every code an almanac can report. Each has a page, docs/errors/<code>.md with
-// "::" written as ".", or docs/errors-go/<code>.md for a code only the Go almanac has.
+// "::" written as ".".
 const (
 	ConfigRead       Code = "almanac::config::read"
 	ConfigParse      Code = "almanac::config::parse"
@@ -26,6 +26,7 @@ const (
 	Usage            Code = "almanac::usage"
 	ProviderMissing  Code = "almanac::provider::missing"
 	StoreFailed      Code = "almanac::store::failed"
+	StoreRust        Code = "almanac::store::rust_database"
 	InputUnreadable  Code = "almanac::input::unreadable"
 	InputInvalidJSON Code = "almanac::input::invalid_json"
 	InputNotAReport  Code = "almanac::input::not_a_report"
@@ -48,7 +49,7 @@ const (
 func Codes() []Code {
 	return append([]Code{
 		ConfigRead, ConfigParse, ConfigUnknownKey, ConfigSecret, ConfigEnvValue, ConfigEnvMissing,
-		ConfigListen, Usage, ProviderMissing, StoreFailed, InputUnreadable, InputInvalidJSON, InputNotAReport,
+		ConfigListen, Usage, ProviderMissing, StoreFailed, StoreRust, InputUnreadable, InputInvalidJSON, InputNotAReport,
 		RuntimeStartup, UnknownCode, ScanFailed, ForgeRateLimited, ForgeRefused, ForgeUnreachable, ForgeReadOnly,
 		ForgePushRefused, BadName, AlreadyExists, NoAlmanac, LibraryMissing, CannotWrite,
 	}, modelCodes()...)
@@ -211,6 +212,20 @@ func Store(cause error) *Error {
 	}
 }
 
+// SwitchGuide is the page that moves a Rust deployment to Go, written to be
+// followed by the operator or their agent.
+const SwitchGuide = "https://almanac.stead.ing/docs/switching-from-rust/"
+
+// RustDatabase is a database the Rust almanac keeps. The two share table
+// names, so Go leaves it alone.
+func RustDatabase() *Error {
+	return &Error{
+		Code:    StoreRust,
+		Message: "DATABASE_URL points at a database of the Rust almanac, which is now written in Go",
+		Help:    "give Go an empty database, and switch over by following " + SwitchGuide + " (an agent can do it for you)",
+	}
+}
+
 // UnreadableInput is an event file that cannot be read.
 func UnreadableInput(path string, cause error) *Error {
 	return &Error{
@@ -237,7 +252,7 @@ func NotAReport(path, problem string) *Error {
 	return &Error{
 		Code:    InputNotAReport,
 		Message: path + " is not a report: " + problem,
-		Help:    "pass what `report --format json` printed, from the Rust almanac-renovate or the Go one, unchanged",
+		Help:    "pass what `report --format json` printed, from this almanac-renovate or the older Rust one, unchanged",
 	}
 }
 

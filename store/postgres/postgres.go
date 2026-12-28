@@ -21,6 +21,7 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
 
+	"github.com/ivy/almanac/diag"
 	"github.com/ivy/almanac/effect"
 	"github.com/ivy/almanac/store"
 	"github.com/ivy/almanac/store/postgres/internal/queries"
@@ -91,6 +92,15 @@ func (s *Store) Ready(ctx context.Context) error {
 // Migrate brings the store's schema up to date. It is safe to call from
 // several processes at once.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	var rust bool
+	err := pool.QueryRow(ctx, `SELECT to_regclass('_sqlx_migrations') IS NOT NULL
+		AND to_regclass('runs') IS NOT NULL AND to_regclass($1) IS NULL`, versionTable).Scan(&rust)
+	if err != nil {
+		return failed(fmt.Errorf("cannot read the store's schema: %w", err))
+	}
+	if rust {
+		return diag.RustDatabase()
+	}
 	if err := migrate(ctx, pool); err != nil {
 		return failed(fmt.Errorf("cannot migrate the store: %w", err))
 	}

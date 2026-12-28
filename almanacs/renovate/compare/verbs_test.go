@@ -72,7 +72,7 @@ func writeFile(name, text string) string {
 // rustSnapshot is the Rust report's JSON snapshot of the fleet the Go report specs build.
 func rustSnapshot() string {
 	GinkgoHelper()
-	text, err := os.ReadFile("../tests/snapshots/fleet__a_report_covers_every_pull_request_and_is_stable.snap")
+	text, err := os.ReadFile("../report/testdata/rust-report.json.snap")
 	Expect(err).NotTo(HaveOccurred())
 	parts := strings.SplitN(string(text), "---\n", 3)
 	Expect(parts).To(HaveLen(3))

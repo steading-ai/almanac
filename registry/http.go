@@ -20,8 +20,8 @@ import (
 const userAgent = "almanac"
 
 // maxArtifactBytes bounds anything fetched from a registry: an archive, or a JSON index.
-// It is the Rust registry's MAX_ARTIFACT_BYTES, and matches Limits.MaxTotalBytes, so an
-// archive that fits here can still be refused for what it expands to.
+// It matches Limits.MaxTotalBytes, so an archive that fits here can still be refused for what it
+// expands to.
 const maxArtifactBytes = 256 << 20
 
 // Endpoints is where each registry lives. Specs point these at a local server.

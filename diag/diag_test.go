@@ -30,6 +30,7 @@ func samples() []*diag.Error {
 		diag.NotACommand("g", "u"),
 		diag.MissingProviders(nil),
 		diag.Store(errors.New("s")),
+		diag.RustDatabase(),
 		diag.UnreadableInput("p", cause),
 		diag.InvalidJSON("p", cause),
 		diag.NotAReport("p", "q"),
@@ -91,9 +92,6 @@ var _ = Describe("Diagnostics", func() {
 	It("every page on disk is listed", func() {
 		pages, err := fs.Glob(docs.Errors, "errors/*.md")
 		Expect(err).NotTo(HaveOccurred())
-		goOnly, err := fs.Glob(docs.Errors, "errors-go/*.md")
-		Expect(err).NotTo(HaveOccurred())
-		pages = append(pages, goOnly...)
 		var listed []string
 		for _, code := range diag.Codes() {
 			listed = append(listed, diag.PagePath(code))

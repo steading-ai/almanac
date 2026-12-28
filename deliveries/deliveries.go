@@ -93,6 +93,15 @@ func (l *Log) Close() {
 // Migrate brings the log's schema up to date. It is safe to call from several
 // processes at once.
 func (l *Log) Migrate(ctx context.Context) error {
+	var rust bool
+	err := l.pool.QueryRow(ctx, `SELECT to_regclass('_sqlx_migrations') IS NOT NULL
+		AND to_regclass('deliveries') IS NOT NULL AND to_regclass($1) IS NULL`, versionTable).Scan(&rust)
+	if err != nil {
+		return diag.Store(fmt.Errorf("cannot read the deliveries log's schema: %w", err))
+	}
+	if rust {
+		return diag.RustDatabase()
+	}
 	if err := l.migrate(ctx); err != nil {
 		return diag.Store(fmt.Errorf("cannot migrate the deliveries log: %w", err))
 	}

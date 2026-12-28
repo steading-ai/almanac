@@ -20,10 +20,11 @@ import (
 
 const owner = "owner"
 
-// The Rust report's snapshots of the fleet below, which the Go report must match.
+// What the Rust almanac's report printed for the fleet below, recorded before it was removed.
+// The report must still match it: compare reads both.
 const (
-	rustJSON = "../tests/snapshots/fleet__a_report_covers_every_pull_request_and_is_stable.snap"
-	rustText = "../tests/snapshots/fleet__a_report_covers_every_pull_request_and_is_stable-2.snap"
+	rustJSON = "testdata/rust-report.json.snap"
+	rustText = "testdata/rust-report.text.snap"
 )
 
 // fleet is a forge with a mergeable pull request in a repository that does not automerge,

@@ -1,5 +1,5 @@
-// Package workflows writes the Rust almanac's workflows in the Go DSL, against the fixture
-// vocabularies, to prove the model can say everything they do. Specs check each one.
+// Package workflows holds workflows written in the DSL against the fixture vocabularies, to prove
+// the model can say everything they need. Specs check each one.
 package workflows
 
 import (

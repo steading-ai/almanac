@@ -2,7 +2,16 @@
 
 Milestones are defined by what becomes possible, not by dates. Anything deferred is here with the milestone it belongs to.
 
-These milestones are for this first iteration, in Rust. Steading's direction for Almanac is a rewrite in Go against the suite's other components, with a single responsibility: watching the world. The [wiki's almanac page](https://github.com/steading-ai/wiki/blob/main/pages/almanac.md) holds that direction.
+These milestones are for Almanac as it stands alone. Steading's direction for it is to work against the suite's other components, with a single responsibility: watching the world. The [wiki's almanac page](https://github.com/steading-ai/wiki/blob/main/pages/almanac.md) holds that direction.
+
+## After the move to Go
+
+In this order:
+
+1. Require the Go checks (`lint and unit`, `database`, `sandbox and end to end`) on `main`.
+2. Turn on Renovate for Go modules and tools. Its updates merge themselves on green, so the checks have to be required first.
+3. Rename the module from `github.com/ivy/almanac` to `github.com/steading-ai/almanac`, before any release.
+4. Decide on releases: copy the setup skift and mill use, or wait until agent work moves out to them.
 
 ## M0: Proven locally
 
@@ -56,8 +65,7 @@ Almanac feeds the rest of the stack.
 - An IDS over the sandbox: blocked egress attempts raise alerts, and canary credentials detect exfiltration
 - A Daytona sandbox provider, generated from `specs/daytona/`. Per-sandbox network rules need Daytona Tier 3 or above, because lower tiers cannot override organization restrictions, and sandboxes depend on them
 - Stronger isolation for agents, such as a microVM tier
-- A seal on `Untrusted` serialization, on `clean!`'s hidden traits, and on `title!`'s hidden constructor
-- A limit on what a `narrow` function can do. It reads the raw text, and a `static` or `join` lets it choose which part
+- A limit on what a narrowing function can do. It reads the raw text
 - Prompt output sections generated from agent output types
 
 **Done when** a seeded malicious dependency is detected in the sandbox and raises an alert.
@@ -66,5 +74,5 @@ Almanac feeds the rest of the stack.
 
 - **Dependabot.** Renovate covers the need.
 - **Merging from Almanac.** Refused by principle 8.
-- **A workflow DSL or a web editor.** Refused by principle 2.
+- **Workflows loaded at run time, or a web editor.** Refused by principle 2. The DSL that workflows are written in is Go, compiled into the binary ([ADR 3](adrs/0003-go-and-a-workflow-model.md)).
 - **Multi-tenancy.** Refused by the vision.

@@ -21,8 +21,7 @@ import (
 )
 
 // Beside the sample workflows, the events and workflows below are written by hand as
-// workflow.Coded values. They mirror the workflows the Rust tests in crates/definitions/tests
-// write for themselves, which reach parts of the runtime a model cannot: an agent no step
+// workflow.Coded values. They reach parts of the runtime a model cannot: an agent no step
 // names, a write in gather, a scan over a fleet.
 
 // injection is text an attacker controls, which must never reach a guard, a prompt or a log.

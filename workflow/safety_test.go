@@ -51,7 +51,7 @@ func acts(a agent.Worker) func(context.Context, workflow.Cx, opened) error {
 	}
 }
 
-var _ = Describe("A workflow written as Go functions, for the Rust compile-fail cases", func() {
+var _ = Describe("A workflow written as Go functions, for the safety cases", func() {
 	declared := agent.NewQuarantined("caller", agent.MustPrompt(agent.ParsePrompt("inline", declaredText, "repo")))
 
 	run := func(ctx context.Context, w workflow.Registered) (*almanactest.ScriptedHarness, runtime.Outcome) {

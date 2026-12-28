@@ -4,7 +4,7 @@ FROM quay.io/fedora/fedora@sha256:b22ccd18a49a976e65b1e8fb0aceb25eb83df8b018ab31
 RUN dnf -y --exclude=container-selinux --setopt=install_weak_deps=False install \
     git-core jq python3 findutils tar gzip xz unzip procps-ng hostname \
     openssh-clients which curl ca-certificates \
-    gcc gcc-c++ clang lld make pkgconf-pkg-config openssl openssl-devel \
+    gcc gcc-c++ make openssl \
     systemd dbus-daemon podman crun shadow-utils util-linux \
     && dnf clean all
 

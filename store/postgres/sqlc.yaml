@@ -1,5 +1,5 @@
 # Generates the query code in internal/queries from queries.sql and the migrations.
-# `make go-generate` regenerates it, and `make go-lint` fails when it is stale.
+# `make generate` regenerates it, and `make lint` fails when it is stale.
 version: "2"
 sql:
   - engine: postgresql

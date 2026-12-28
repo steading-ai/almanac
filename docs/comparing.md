@@ -1,6 +1,6 @@
 # Compare the Go and Rust versions
 
-The Go `almanac-renovate` ([ADR 3](adrs/0003-go-and-a-workflow-model.md)) runs read-only beside the Rust one before a [cutover](cutover.md). Two verbs set its decisions beside the Rust version's for the same pull requests:
+This is for an operator [switching from the Rust almanac](switching-from-rust.md). The Go `almanac-renovate` runs read-only beside the Rust one first, and two verbs set its decisions beside the Rust version's for the same pull requests:
 
 - `compare` puts the two reports' states side by side.
 - `compare-effects` puts what the Go version would do beside what the Rust version did.
@@ -9,9 +9,9 @@ The Go `almanac-renovate` ([ADR 3](adrs/0003-go-and-a-workflow-model.md)) runs r
 
 ## Before you start
 
-- The Go version runs as a daemon with `ALMANAC_READ_ONLY=1`, so it writes nothing and calls no model. Its runs are kept under the dry-run scope, `almanac-renovate.dry-run`, in the database `DATABASE_URL` names. See [Configuration](configuration.md#the-go-almanac).
+- The Go version runs as a daemon with `ALMANAC_READ_ONLY=1`, so it writes nothing and calls no model. Its runs are kept under the dry-run scope, `almanac-renovate.dry-run`, in the database `DATABASE_URL` names. See [Configuration](configuration.md#environment).
 - Both binaries see the same repositories: the same `ALMANAC_OWNER`, `ALMANAC_RENOVATE_AUTHOR`, and `GITHUB_TOKEN` or `GITHUB_APP_` settings.
-- Both binaries are called `almanac-renovate`. The commands below call the Rust build `$RUST` and the Go build `$GO`.
+- Both binaries are called `almanac-renovate`. The commands below call the Rust build `$RUST` and the Go build `$GO`. The Rust build is the one you have installed, or one built from commit `5ce02a7`, because this repository no longer holds the Rust code.
 
 ## Run both comparisons back to back
 

@@ -1,6 +1,6 @@
 // Command eventgen writes GitHub event types from a projection: a declared list of fields,
 // each checked against GitHub's pinned API spec (R-37). go generate runs it in github/events,
-// and make go-lint runs it with -check, which fails if the committed code is stale.
+// and make lint runs it with -check, which fails if the committed code is stale.
 package main
 
 import (
@@ -45,7 +45,7 @@ func run(args []string) error {
 		return err
 	}
 	if !bytes.Equal(current, source) {
-		return fmt.Errorf("%s is stale: run `make go-generate` and commit the result", *out)
+		return fmt.Errorf("%s is stale: run `make generate` and commit the result", *out)
 	}
 	return nil
 }

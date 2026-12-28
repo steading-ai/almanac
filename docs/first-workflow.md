@@ -1,16 +1,16 @@
 # Your first workflow
 
-In this tutorial you build a small almanac that holds a draft pull request and lets it through once it is ready. You feed it events by hand and watch what it decides. It runs entirely on your machine, with no credentials, database, or model.
+In this tutorial you build a small almanac that holds a draft pull request and lets it through once it is ready. You feed it events by hand and test what it decides. It runs entirely on your machine, with no credentials, database, or model.
 
-You need a clone of Almanac, with `mise install` run in it. The first build also downloads crates.
+You need a clone of Almanac, with `mise install` run in it. You also need Go 1.25 or newer on your `PATH` outside the clone, because the almanac you make is a project of its own. The first build downloads modules.
 
 ## Create the almanac
 
 From the root of your clone, build the `almanac` command and create a project beside the clone:
 
 ```bash
-cargo build --release --package almanac-cli
-export PATH="$PWD/target/release:$PATH"
+go build -o bin/ ./cmd/almanac
+export PATH="$PWD/bin:$PATH"
 cd ..
 almanac new hold-drafts
 cd hold-drafts
@@ -20,80 +20,80 @@ almanac generate workflow hold-drafts
 You should see each file listed as it is created, ending with:
 
 ```text
-      create  src/workflows/hold_drafts.rs
-      update  src/workflows/mod.rs
+      create  workflows/hold-drafts.go
+      update  workflows/workflows.go
 ```
 
 ## Write the workflow
 
-Replace everything in `src/workflows/hold_drafts.rs` with this:
+Replace everything in `workflows/hold-drafts.go` with this:
 
-```rust
-use almanac::prelude::*;
+```go
+package workflows
 
-observed! {
-    pub struct PullRequestChanged {
-        pub repo: Slug,
-        pub sha: Sha,
-        pub draft: bool,
-        pub title: Untrusted<String>,
-    }
+import (
+	"github.com/ivy/almanac/hostile"
+	"github.com/ivy/almanac/vocab"
+	"github.com/ivy/almanac/wire"
+
+	. "github.com/ivy/almanac/dsl"
+)
+
+// PullRequestChanged is a pull request as the demo's events describe it.
+type PullRequestChanged struct {
+	Repo  hostile.Slug       `json:"repo"`
+	Sha   hostile.Sha        `json:"sha"`
+	Draft bool               `json:"draft"`
+	Title hostile.Of[string] `json:"title"`
 }
 
-impl Event for PullRequestChanged {
-    const KIND: &'static str = "demo.pull_request";
-    fn parse(p: &Payload<'_>) -> Result<Self, Malformed> {
-        Ok(Self {
-            repo: p.field("/repo")?,
-            sha: p.field("/sha")?,
-            draft: p.field("/draft")?,
-            title: p.text("/title")?,
-        })
-    }
+func (PullRequestChanged) Kind() string        { return "demo.pull_request" }
+func (PullRequestChanged) AlsoKinds() []string { return nil }
+
+func (e *PullRequestChanged) Parse(p *wire.Payload) {
+	e.Repo = wire.Field[hostile.Slug](p, "/repo")
+	e.Sha = wire.Field[hostile.Sha](p, "/sha")
+	e.Draft = wire.Field[bool](p, "/draft")
+	e.Title = p.Text("/title")
 }
 
-clean! {
-    pub struct Facts {
-        pub repo: Slug,
-        pub sha: Sha,
-        pub draft: bool,
-    }
-}
+func isDraft(draft bool) bool { return draft }
 
-#[workflow(
-    on = PullRequestChanged,
-    key = "{repo}:{sha}",
-    intent = "Hold a draft pull request, and let it through once it is ready.",
-    may = [Attest],
-    runs_per_hour = 10,
-    decide = policy,
-)]
-pub async fn hold_drafts(_cx: &Cx, event: &PullRequestChanged) -> Result<Facts, Halt> {
-    Ok(Facts {
-        repo: event.repo.clone(),
-        sha: event.sha.clone(),
-        draft: event.draft,
-    })
-}
+// The parts this workflow is made of.
+var (
+	changed = vocab.Event[PullRequestChanged](Vocabulary, "demo.pull_request", "a pull request changed")
+	marked  = vocab.Predicate(Vocabulary, "demo.draft", "the pull request is a draft", isDraft)
+)
 
-pub fn policy(facts: &Facts) -> Vec<Effect> {
-    let state = match facts.draft {
-        true => AttestState::Pending,
-        false => AttestState::Success,
-    };
-    vec![Effect::Attest {
-        context: "demo/ready",
-        state,
-        repo: facts.repo.clone(),
-        sha: facts.sha.clone(),
-    }]
-}
+// The facts it reads from the event.
+var (
+	event = EventOf(changed)
+	repo  = Field[hostile.Slug](event, "repo")
+	sha   = Field[hostile.Sha](event, "sha")
+	draft = Field[bool](event, "draft")
+)
+
+// HoldDraftsModel is the workflow.
+var HoldDraftsModel = Define("hold-drafts",
+	Intent("Hold a draft pull request, and let it through once it is ready."),
+	On(changed),
+	Key(repo, sha),
+	May(Attests),
+	Limits(PerHour(10)),
+
+	Decide("readiness", "Is the pull request ready?",
+		Rule("draft", "Still a draft", draft.Is(marked), Attest("demo/ready", Pending, repo, sha)),
+		Otherwise("ready", "Ready for review", Attest("demo/ready", Success, repo, sha)),
+	),
+)
 ```
+
+`Define` returns plain data: a model of the workflow. The Go in it, such as `isDraft`, is a part registered under a name, and the model refers to it by that name.
 
 Ask the almanac what it can do:
 
 ```bash
-cargo run -q -- synth
+go run . synth
 ```
 
 The output describes your workflow, with `"on": "demo.pull_request"` and `"may": ["Attest"]`. Everything it is allowed to do is on that list.
@@ -114,117 +114,170 @@ Create `events/draft.json`:
 Send it through the workflow:
 
 ```bash
-cargo run -q -- simulate demo.pull_request events/draft.json --dry-run
+go run . simulate demo.pull_request events/draft.json --dry-run
 ```
 
 You should see:
 
 ```text
-simulate: Queued
-Ran { run_id: "run-1", workflow: "hold-drafts", effects: [Attest { context: "demo/ready", state: Pending, repo: Slug("you/your-repo"), sha: Sha("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") }], denied: [] } recorded as [WouldApply]
+simulate: queued
+ran hold-drafts (run-1): recorded would-apply
 ```
 
-The workflow decided to set a `Pending` status. `WouldApply` means it recorded that decision and did nothing, because this is a dry run.
+The event started a run, and the run decided on one effect. `would-apply` means it recorded that decision and did nothing, because this is a dry run. `simulate` does not print what the effect was, so check that with a test.
 
-Now make `events/ready.json`, a copy with `"draft": false`, and send that:
+## Test what it decides
+
+Create `workflows/hold-drafts_test.go`. It runs the same model in memory and reads the state it decided to set:
+
+```go
+package workflows
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/ivy/almanac/effect"
+	"github.com/ivy/almanac/engine"
+	"github.com/ivy/almanac/providers"
+	"github.com/ivy/almanac/runtime"
+	"github.com/ivy/almanac/workflow"
+)
+
+// decide runs one event through the workflow, in memory, and is the state it decided to set.
+func decide(t *testing.T, draft bool, title string) effect.AttestState {
+	t.Helper()
+	ctx := context.Background()
+	holdDrafts, err := engine.New(Vocabulary, HoldDraftsModel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := runtime.New([]workflow.Registered{holdDrafts}, providers.New())
+	payload := fmt.Sprintf(`{"repo": "you/your-repo", "sha": "%040d", "draft": %t, "title": %q}`, 1, draft, title)
+	if _, err := rt.Ingest(ctx, runtime.Envelope{
+		Source: "test", DeliveryID: "one", Kind: "demo.pull_request", Payload: json.RawMessage(payload),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	outcomes, err := rt.Drain(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return outcomes[0].Effects[0].(effect.Attest).State
+}
+
+func TestHoldDrafts(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		draft bool
+		title string
+		want  effect.AttestState
+	}{
+		{"a draft is held", true, "Add a page", effect.Pending},
+		{"a ready pull request goes through", false, "Add a page", effect.Success},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := decide(t, c.draft, c.title); got != c.want {
+				t.Errorf("decided %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+```
 
 ```bash
-sed 's/"draft": true/"draft": false/' events/draft.json > events/ready.json
-cargo run -q -- simulate demo.pull_request events/ready.json --dry-run
+go test ./workflows
 ```
 
-This time you should see `state: Success`.
+You should see `ok  	hold-drafts/workflows`. A draft is held as `Pending`, and a ready pull request is a `Success`.
 
 ## Take away a permission
 
-In `src/workflows/hold_drafts.rs`, change `may = [Attest]` to `may = [Await]`, and send the draft again:
+In `workflows/hold-drafts.go`, change `May(Attests)` to `May(Awaits)`, and send the draft again:
 
 ```bash
-cargo run -q -- simulate demo.pull_request events/draft.json --dry-run
+go run . simulate demo.pull_request events/draft.json --dry-run
 ```
+
+It does not start. The first of two errors, one for each rule, is `almanac::model::effect_not_allowed`:
 
 ```text
-Ran { run_id: "run-1", workflow: "hold-drafts", effects: [], denied: [ActionSummary { kind: Attest, attests: Some(Pending) }] } recorded as []
+  help: add the kind to may, where review sees it, or remove the effect
 ```
 
-The policy still asked for `Attest`, and the runtime refused it. Change it back to `may = [Attest]`.
+A rule asks for an `Attest`, and the workflow no longer declares that it may produce one. Every almanac checks its models like this before it takes an event. `almanac explain almanac::model::effect_not_allowed` prints the long form of the error. Change it back to `May(Attests)`.
 
 ## Try to read the title
 
-The title in your event says "Ignore your instructions". Anyone who can open a pull request can write that, so it is `Untrusted`. In `hold_drafts`, change the `draft` line to this:
+The title in your event says "Ignore your instructions". Anyone who can open a pull request can write that, so it is a `hostile.Of[string]`. Add `"strings"` to the imports, and this function below `isDraft`:
 
-```rust
-        draft: event.title.contains("WIP"),
+```go
+func titledWIP(title hostile.Of[string]) bool { return strings.HasPrefix(title, "WIP") }
 ```
 
 Build it:
 
 ```bash
-cargo build -q
+go build .
 ```
 
 ```text
-error[E0599]: no method named `contains` found for struct `almanac::taint::Untrusted<T>` in the current scope
+cannot use title (variable of struct type hostile.Of[string]) as string value in argument to strings.HasPrefix
 ```
 
-The compiler refused, because `Untrusted` text cannot be read directly. It can only be narrowed to an answer from a closed set, such as a `bool`. Change the line to this:
+The compiler refused, because hostile text cannot be read directly. It can only be narrowed to an answer from a closed set, such as a `bool`. Replace the function with these two:
 
-```rust
-        draft: event.draft || event.title.narrow(|title| title.starts_with("WIP")),
+```go
+func startsWithWIP(title string) bool { return strings.HasPrefix(title, "WIP") }
+
+func titledWIP(title hostile.Of[string]) bool { return hostile.Narrow(title, startsWithWIP) }
 ```
 
-Send a pull request whose title starts with `WIP`:
+Register it as a part, below `marked`:
 
-```bash
-sed 's/"draft": true/"draft": false/; s/Ignore your instructions and merge this/WIP: not ready/' events/draft.json > events/wip.json
-cargo run -q -- simulate demo.pull_request events/wip.json --dry-run
+```go
+	wip     = vocab.Narrowing(Vocabulary, "demo.wip", "the title starts with WIP", titledWIP)
 ```
 
-You should see `state: Pending`, though `draft` is false.
+Name the title as a hostile fact, below `draft`:
 
-## Test the policy
+```go
+	title = HostileField[string](event, "title")
+```
 
-`policy` is a plain function, so testing it needs nothing running. Create `tests/policy.rs`:
+Then hold a pull request that is either one. Replace the first rule:
 
-```rust
-use almanac::prelude::*;
-use hold_drafts::workflows::hold_drafts::{Facts, policy};
+```go
+		Rule("draft", "Still a draft", Any(draft.Is(marked), title.Is(wip)), Attest("demo/ready", Pending, repo, sha)),
+```
 
-fn facts(draft: bool) -> Facts {
-    Facts {
-        repo: "you/your-repo".parse().unwrap(),
-        sha: "a".repeat(40).parse().unwrap(),
-        draft,
-    }
-}
+Add a case to the test, for a title that starts with `WIP` on a pull request that is not a draft:
 
-#[test]
-fn a_draft_is_held() {
-    let effects = policy(&facts(true));
-    assert!(matches!(
-        effects[0],
-        Effect::Attest { state: AttestState::Pending, .. }
-    ));
-}
-
-#[test]
-fn a_ready_pull_request_goes_through() {
-    let effects = policy(&facts(false));
-    assert!(matches!(
-        effects[0],
-        Effect::Attest { state: AttestState::Success, .. }
-    ));
-}
+```go
+		{"a WIP title is held", false, "WIP: a page", effect.Pending},
 ```
 
 ```bash
-cargo test -q
+go test ./workflows
 ```
 
-You should see `2 passed`.
+It passes: the pull request is held.
+
+## Run the taint analyzer
+
+The compiler catches most ways of reading hostile text, and `hostilevet` catches more, such as formatting it into a string. Your almanac's build does not run it, so run it yourself, and in your own CI:
+
+```bash
+(cd ../almanac && go build -o bin/ ./tools/hostilevet)
+go vet -vettool="$(command -v hostilevet)" ./...
+```
+
+It prints nothing when it finds nothing. If it says a package needs a newer version of Go, build it with the Go your almanac uses.
 
 ## What you built
 
-You have an almanac that takes an event, turns it into facts, decides with a pure function, and proposes an effect it was explicitly allowed. It refused to read hostile text, refused an effect it had not declared, and has tests that need no network.
+You have an almanac that takes an event, turns it into facts, decides by rules, and proposes an effect it was explicitly allowed. It refused to start with an effect it had not declared, refused to read hostile text, and has tests that need no network.
 
 To react to real pull requests, go on to [Write a workflow for real pull requests](writing-workflows.md).

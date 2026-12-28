@@ -11,8 +11,7 @@ import (
 	"github.com/ivy/almanac/simforge"
 )
 
-// The Rust specification is almanacs/renovate/tests/e2e/main.rs. These specs drive
-// build_failures across a fleet; security_test.go drives security_fixes.
+// These specs drive build_failures across a fleet; security_test.go drives security_fixes.
 var _ = Describe("The Renovate almanac, end to end", Label("e2e"), func() {
 	It("a fleet ends with every pull request in a final state", func() {
 		w := newWorld(agent)

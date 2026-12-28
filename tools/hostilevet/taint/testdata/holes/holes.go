@@ -14,14 +14,14 @@ import (
 	"github.com/ivy/almanac/hostile"
 )
 
-// serialized is Rust's hole_serialize_to_text: the stored form is JSON, and JSON is text.
+// serialized is the case hole_serialize_to_text: the stored form is JSON, and JSON is text.
 func serialized(h hostile.Of[string]) string {
 	stored, _ := json.Marshal(h)
 	return string(stored)
 }
 
 // at is set before narrowing, so a narrowing function can read the text one bit at a time:
-// Rust's hole_narrow_reads_by_index.
+// the case hole_narrow_reads_by_index.
 var at = 3
 
 func bit(text string) bool { return len(text) > at && text[at]&1 == 1 }

@@ -29,14 +29,9 @@ func Page(code Code) (string, bool) {
 	return string(page), true
 }
 
-// PagePath is where code's page is in [docs.Errors]: in errors-go/ for a code only the Go
-// almanac has, and in errors/ otherwise.
+// PagePath is where code's page is in [docs.Errors].
 func PagePath(code Code) string {
-	name := strings.ReplaceAll(string(code), "::", ".") + ".md"
-	if _, err := fs.Stat(docs.Errors, "errors-go/"+name); err == nil {
-		return "errors-go/" + name
-	}
-	return "errors/" + name
+	return "errors/" + strings.ReplaceAll(string(code), "::", ".") + ".md"
 }
 
 // why is the paragraph under "## Why it matters" on code's page.

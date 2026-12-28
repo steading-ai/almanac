@@ -12,7 +12,7 @@ Existing automation falls short in a specific way. Agent platforms start one age
 
 ## The thesis
 
-Behaviour belongs in code, and inference is the last resort rather than the first step. A workflow is a real program: deterministic up to the point of inference, testable without a model or a network, and reviewed in a pull request. The compiler enforces the rules that matter most, including that text an attacker could have written never becomes instructions, and that whatever reads hostile text holds as little power as possible.
+Behaviour belongs in code, and inference is the last resort rather than the first step. A workflow is a real program: deterministic up to the point of inference, testable without a model or a network, and reviewed in a pull request. The compiler, an analyzer, and a checker that runs before the program starts enforce the rules that matter most, including that text an attacker could have written never becomes instructions, and that whatever reads hostile text holds as little power as possible.
 
 ## What Almanac is
 
@@ -20,7 +20,7 @@ An almanac is a self-contained binary: a small program with a `main()`, built fr
 
 Almanacs share one broker, which is the single place webhooks arrive, and one database. Each runs as its own daemon and starts rootless Podman sandboxes for its agents. Adding a workflow or a whole almanac never means registering another webhook.
 
-Each almanac receives events, deduplicates and correlates them, gathers facts through recorded calls, applies a pure policy, and produces a small closed set of effects. Everything it observes and decides is recorded, so a run can be replayed without calling a model again.
+Each almanac receives events, deduplicates and correlates them, gathers facts through recorded calls, applies rules that do no I/O, and produces a small closed set of effects. Everything it observes and decides is recorded, so a run can be replayed without calling a model again.
 
 ## What Almanac is not
 
@@ -36,7 +36,7 @@ Each almanac receives events, deduplicates and correlates them, gathers facts th
 
 Almanac is a component of [Steading](https://stead.ing/). Its role in the suite is to watch the world and get eventful things into [skift](https://github.com/steading-ai/skift), which holds the plan, so that other components, such as [mill](https://github.com/steading-ai/mill), can carry it out: Almanac is how things outside the plan get into it.
 
-This first iteration is built to stand alone, and duplicates parts of the suite instead of integrating with them: it runs its own agents in its own sandboxes. A workflow can file work and questions in skift through `skift::SkiftTracker`. The direction is a rewrite in Go against the other components, and the [wiki's almanac page](https://github.com/steading-ai/wiki/blob/main/pages/almanac.md) holds it. See also [roadmap.md](roadmap.md).
+Today it is built to stand alone, and duplicates parts of the suite instead of integrating with them: it runs its own agents in its own sandboxes. A workflow can file work and questions in skift through `skift.NewTracker`. The direction is to work against the other components instead, and the [wiki's almanac page](https://github.com/steading-ai/wiki/blob/main/pages/almanac.md) holds it. See also [roadmap.md](roadmap.md).
 
 ## What success looks like
 

@@ -12,10 +12,10 @@ import (
 // prompts stands for an almanac's embedded prompts/ directory, which is all LoadPrompt can read.
 var prompts = fstest.MapFS{"reviewer.md": {Data: []byte("Review {{ repo }}.")}}
 
-// Each entry is a Rust compile-fail case, named as its file is. Rust checked a prompt when the
-// workflow compiled; Go checks it when the prompt is parsed, and an almanac declares its
-// prompts as package variables with MustPrompt, so a bad one stops the binary as it starts.
-var _ = Describe("Prompts, for the Rust compile-fail cases", func() {
+// Each entry is a case of docs/safety-rules.md. A prompt is checked when it is parsed, and an
+// almanac declares its prompts as package variables with MustPrompt, so a bad one stops the
+// binary as it starts.
+var _ = Describe("Prompts, for the safety cases", func() {
 	DescribeTable("refuses, when the binary starts,",
 		func(load func() (agent.Prompt, error), because string) {
 			_, err := load()
@@ -34,8 +34,8 @@ var _ = Describe("Prompts, for the Rust compile-fail cases", func() {
 			func() (agent.Prompt, error) { return agent.LoadPrompt(prompts, "does-not-exist.md") },
 			"does-not-exist.md cannot be read"),
 		Entry("prompt_outside_prompts_dir: a path out of the prompts directory",
-			func() (agent.Prompt, error) { return agent.LoadPrompt(prompts, "../Cargo.toml") },
-			"../Cargo.toml cannot be read"),
+			func() (agent.Prompt, error) { return agent.LoadPrompt(prompts, "../almanac.toml") },
+			"../almanac.toml cannot be read"),
 		Entry("prompt_typo_in_variable: a variable spelled unlike its declaration",
 			func() (agent.Prompt, error) { return agent.ParsePrompt("inline", "Review {{ rpeo }}", "repo") },
 			"uses {{ rpeo }}, which is not declared"),

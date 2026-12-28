@@ -1,6 +1,6 @@
 // Package narrowing holds the functions hostile.Map, Narrow and Classify accept and refuse,
 // and what a narrowing function may do with the text it reads. The function literal in
-// refusedCallbacks is Rust's capturing_narrow, and accepted holds Rust's ok_narrow_to_bool and
+// refusedCallbacks is the case capturing_narrow, and accepted holds ok_narrow_to_bool and
 // hole_narrow_reads_by_index (indexed).
 package narrowing
 
@@ -197,7 +197,7 @@ func decodes(text string) bool {
 }
 
 // Functions given to Map that keep a copy of the text where anything can read it, such as a
-// workflow that fills a status context from it: Rust's hostile_effect_title.
+// workflow that fills a status context from it: the case hostile_effect_title.
 
 func mapStores(text string) string {
 	stolen = "seen: " + text // want `mapStores reads raw text for hostile.Map and stores it outside the function: what a mapping function reads leaves only in its answer`

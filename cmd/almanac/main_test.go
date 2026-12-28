@@ -13,8 +13,6 @@ import (
 	"github.com/onsi/gomega/gexec"
 )
 
-// The Rust specification is crates/cli/tests/scaffold.rs.
-
 // almanac runs the binary in dir and waits for it to exit with code.
 func almanac(dir string, code int, args ...string) *gexec.Session {
 	GinkgoHelper()

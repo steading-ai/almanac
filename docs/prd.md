@@ -48,18 +48,18 @@ Validates a Renovate security pull request and gets its build passing.
 
 ### Authoring
 
-- **R-15** A workflow is an async function under `#[workflow(...)]`, declaring its trigger, key, intent, allowed effects, budget, subjects, and policy. See `almanacs/renovate`.
-- **R-16** `gather` does I/O and inference through `Cx`. Policy is a plain function of gathered facts.
-- **R-17** Prompts are Markdown files in `prompts/`, bound to a struct with `#[prompt("file.md")]`, embedded at compile time, and checked against the struct at compile time.
-- **R-18** Agents are `const` specs carrying a capability profile and a prompt type. Agents and providers used in a workflow body are discovered by the macro for the manifest and the startup check.
+- **R-15** A workflow is a model written in the Go DSL with `dsl.Define`: its trigger, key, intent, allowed effects, budget, and subjects, and then its steps. A checker accepts it before the binary starts. See `almanacs/renovate`.
+- **R-16** Steps that gather facts do I/O and inference through `Cx`. Policy is ordered rules over those facts, and does no I/O.
+- **R-17** Prompts are Markdown files in `prompts/`, embedded in the binary and declared with the variables they take. A prompt whose placeholders and variables disagree stops the binary from starting.
+- **R-18** Agents carry a capability profile and a prompt, and are registered in the vocabulary. The manifest and the startup check find a workflow's agents and providers from the parts its model names. Each part declares the providers it reads through, and reading through another fails at run time.
 
 ### Safety
 
 - **R-19** Agent profiles are `Quarantined`, `Fixer`, and `Worker`. A `Fixer` accepts tainted input, holds no secrets, and has no general network access. Its output is a patch, which stays tainted.
 - **R-20** The patch policy is deterministic and rejects a patch that changes anything under `.github/`, Renovate configuration, or `mise.toml`, that holds a binary file, that exceeds a size limit, or that does not apply cleanly. The rules are data the workflow declares.
-- **R-55** A tracker shows a title or question as it is, so each is a `Title`, built only by `title!` from a literal and `Clean` values. Hostile text goes in the body, which stays `Untrusted` to the adapter.
-- **R-21** `Effect::Push` is the only way a patch reaches a branch. It targets the pull request's own branch only. There is no merge effect.
-- **R-22** A `Cooled` proof value can be obtained only by a check against a registry's publish time, and an agent call that requires it does not compile without one.
+- **R-55** A tracker shows a title or question as it is, so each is a `Title`, built only from a constant format and clean values. Hostile text goes in the body, which stays hostile to the adapter.
+- **R-21** The `Push` effect is the only way a patch reaches a branch. It targets the pull request's own branch only. There is no merge effect.
+- **R-22** A `Cooled` proof value can be obtained only by a check against a registry's publish time, and a fixer's call requires one. A workflow that can reach a fixer before the release has cooled is refused at startup.
 - **R-23** Capabilities are enforced by a sandbox: code run for a `Fixer` cannot reach the network at all, and cannot read host credentials. The agent loop runs outside the sandbox and its only tools are sandbox calls. See [ADR 1](adrs/0001-agent-sandbox.md).
 - **R-52** `Sandbox` is a provider with a remote-shaped interface: create from a spec, execute a command, upload and download files, destroy. It assumes no host path or bind mount, so rootless Podman and a hosted service such as Daytona both fit. Egress is declared as none or a list of allowed domains.
 
@@ -76,25 +76,25 @@ Validates a Renovate security pull request and gets its build passing.
 - **R-29** The broker is the single webhook ingress for every almanac. It verifies the signature in constant time, appends the raw delivery to a shared log, and acknowledges within GitHub's 10-second limit. It knows nothing about workflows, so adding one never touches GitHub.
 - **R-53** Each almanac consumes the log through its own durable cursor, woken by `LISTEN/NOTIFY` with polling as a fallback. Delivery to an almanac is at-least-once, an almanac that was down catches up from its cursor, and it ignores kinds it has no workflow for.
 - **R-54** An almanac runs as a long-lived daemon with `run`: graceful shutdown, health reporting, and systemd readiness, suitable for a lingering user service that can start rootless Podman.
-- **R-30** A workflow may declare `scan = ...`, a `#[scan]` function that lists current subjects and returns the same event type as its trigger. What it needs is in the manifest and checked at startup, like what the workflow needs.
+- **R-30** A workflow may declare `Scan(...)`, a registered function that lists current subjects and returns the same event type as its trigger. What it needs is in the manifest and checked at startup, like what the workflow needs.
 - **R-31** `backfill` runs a workflow's scan once. Scanned events carry stable delivery IDs such as `scan:ivy/thicket#159@<sha>`, so rerunning is idempotent. `--repo` narrows it to one repository, and naming one the scan cannot see is an error.
 - **R-32** `simulate` injects a fixture through the production path.
 - **R-33** Every event records its origin: `webhook`, `scan`, or `simulated`.
 - **R-34** Effects are applied in `live` or `dry-run` mode, independently of an event's origin. A dry run records what would have happened, in state of its own: a live run on the same database still has everything to do. Agents still run, so a dry run keeps its budgets.
 - **R-35** A scheduled scan catches up on lost deliveries, because GitHub does not redeliver failures.
-- **R-36** `gather` reads current state rather than trusting a payload, so all origins behave the same.
+- **R-36** A workflow reads current state rather than trusting a payload, so all origins behave the same.
 
 ### Integrations
 
-- **R-37** Event types are generated by a projection: a declared list of field paths checked against a pinned spec in `specs/`. A string is `Untrusted` unless the projection names a validated type.
+- **R-37** Event types are generated by a projection: a declared list of field paths checked against a pinned spec in `specs/`. A string is hostile unless the projection names a validated type.
 - **R-38** Generated enums tolerate unknown values.
-- **R-39** A source with no spec uses a hand-written `observed!` type and `Payload`, which cannot produce a bare `String`.
-- **R-40** Providers are traits, supplied once in `providers.rs` and checked at startup. Harnesses and classifiers are swappable.
+- **R-39** A source with no spec uses a hand-written event type and `wire.Payload`, which cannot produce a bare `string`.
+- **R-40** Providers are supplied once, in the almanac's setup, and checked at startup. Harnesses and classifiers are swappable.
 - **R-41** A `Tracker` provider receives `File`, `Ask`, and `Resolve` effects. A `Resolve` closes an entry the tracker names, or what its workflow filed under a key, and attaches its evidence. v0 ships a GitHub tracker, a [skift](https://github.com/steading-ai/skift) tracker, and a local fake. An `Ask` about a pull request comments on it, mentioning and assigning the person named by `ALMANAC_ASK`, or the owner. An `Ask` about no pull request files an issue that does the same.
 
 ### Operating
 
-- **R-42** Errors use `miette` with stable codes, help text, and source spans for config. `--format json` renders them for agents, and `almanac explain CODE` prints the long form.
+- **R-42** Errors carry stable codes and help text, and config errors point at their line. `--format json` renders them for agents, and `almanac explain CODE` prints the long form.
 - **R-43** `synth` prints a manifest of triggers, effects, budgets, agents, grants, prompts, and required providers.
 - **R-44** Config comes from a file then `ALMANAC_*` variables, and can only tighten limits. Secrets come from the environment.
 - **R-45** State is in PostgreSQL through `DATABASE_URL`, shared by the almanacs of one deployment. In-memory storage remains for tests.
@@ -104,19 +104,19 @@ Validates a Renovate security pull request and gets its build passing.
 
 | Concern | Choice | Why |
 |---|---|---|
-| Language | Rust, 2024 edition, stable | The type system enforces taint and capabilities |
-| Database | PostgreSQL with `sqlx` | Mature, with compile-time checked queries and built-in migrations |
-| HTTP server | `axum` | The mature default on `tokio` |
-| HTTP client | `reqwest` with rustls | The mature default |
-| Errors | `miette`, `thiserror` | Rich diagnostics with a JSON renderer |
-| CLI | `clap` derive | Mature |
-| Logging | `tracing` | Structured, with JSON output |
+| Language | Go | The rest of the operator's tooling is Go. Its types, an analyzer and a checker enforce taint and capabilities ([ADR 3](adrs/0003-go-and-a-workflow-model.md)) |
+| Database | PostgreSQL with `pgx`, `sqlc` and `goose` | Mature, with typed queries generated from SQL and versioned migrations |
+| HTTP | `net/http` | The standard library, for servers and clients |
+| CLI | `cobra` | Mature |
+| Config | `BurntSushi/toml` | Mature |
+| Logging | `log/slog` | Structured, with JSON output |
 | Event transport | The shared PostgreSQL log, with `LISTEN/NOTIFY` | One operator's volume needs no message broker product |
 | Sandbox | Rootless Podman, behind a provider | Needs no root on a single host; Daytona can replace it |
-| Webhook signatures | `hmac`, `sha2` | RustCrypto, constant-time comparison |
-| Tests | `cargo-nextest`, `insta`, `trybuild`, `proptest`, `testcontainers` on podman | Snapshot, compile-fail, property, and real-database tests |
-| Code generation | An `xtask` | Matches `ivy/nwscript` |
-| Tooling | `mise`, `hk`, `cargo-deny`, `clippy`, `rustfmt`, a `Makefile` | Pinned tools, local hooks, and one gate |
+| Webhook signatures | `crypto/hmac`, `crypto/sha256` | The standard library, with constant-time comparison |
+| Tests | Ginkgo and Gomega, `testcontainers-go` on podman | Behaviour specs, and real-database tests |
+| Taint analysis | `tools/hostilevet`, a `go vet` tool | Refuses what Go's types cannot |
+| Code generation | `tools/eventgen` | Projects GitHub's spec to the fields a workflow uses |
+| Tooling | `mise`, `hk`, `golangci-lint`, a `Makefile` | Pinned tools, local hooks, and one gate |
 
 ## Out of scope for v0
 

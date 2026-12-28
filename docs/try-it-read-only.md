@@ -8,11 +8,10 @@ This shows where every open Renovate pull request in your account stands, and wh
 git clone https://github.com/steading-ai/almanac
 cd almanac
 mise install
-cd almanacs/renovate
-cargo build --release
+mise exec -- go build -o bin/ ./almanacs/renovate/cmd/almanac-renovate
 ```
 
-The binary is `target/release/almanac-renovate`. Without `mise`, install the Rust toolchain named in `rust-toolchain.toml`.
+The binary is `bin/almanac-renovate`. Without `mise`, install the Go version `go.mod` names.
 
 ## Point it at your account
 
@@ -25,12 +24,12 @@ export ALMANAC_RENOVATE_AUTHOR='renovate[bot]'
 
 `ALMANAC_RENOVATE_AUTHOR` is the login that opens your Renovate pull requests, which depends on how you run Renovate. Pull requests from any other author are left alone.
 
-`ALMANAC_READ_ONLY=1` makes the GitHub client refuse every write, and replaces the agent with one that stops before calling a model.
+`ALMANAC_READ_ONLY=1` makes the GitHub client refuse every write, and a run stops before it would call a model.
 
 ## See where each pull request stands
 
 ```bash
-target/release/almanac-renovate report
+bin/almanac-renovate report
 ```
 
 ```text
@@ -47,10 +46,10 @@ you/api
 ## See what it would act on
 
 ```bash
-target/release/almanac-renovate backfill --dry-run
+bin/almanac-renovate backfill --dry-run
 ```
 
-This runs each workflow's scan and takes each pull request that needs attention through the real workflow. A run that would repair something stops at `read-only: an agent would run here`, which is the point it would spend money. Use `--repo you/website` to look at one repository. Naming one the token cannot see is an error.
+This runs each workflow's scan and takes each pull request that needs attention through the real workflow. A run that would repair something fails with `read-only: a model would be called here`, which is the point it would spend money. A run that ends in `recorded would-apply` decided on something that needs no model, such as posting a status or asking a person. The line does not say which. Use `--repo you/website` to look at one repository. Naming one the token cannot see is an error.
 
 ## Next
 

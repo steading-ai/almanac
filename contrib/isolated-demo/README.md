@@ -7,9 +7,8 @@ This optional development harness runs the real broker, Renovate daemon, Postgre
 From the repository root, review `mise.toml`, install its locked tools (`mise install --locked`), and ensure a working private Podman runtime. See [runtime/README.md](runtime/README.md) for an optional nested development image and the runtime exceptions used by it. Native Linux Podman is also supported; do not mount a host engine socket into a workspace.
 
 ```sh
-mise exec -- cargo build --locked --package broker
-mise exec -- cargo build --locked --manifest-path almanacs/renovate/Cargo.toml
-mise exec -- cargo build --locked --manifest-path contrib/isolated-demo/Cargo.toml
+mise exec -- make package
+mise exec -- go build -o dist/ ./contrib/isolated-demo/almanac-demo
 # Explicit setup downloads/builds; launch itself never pulls an image.
 podman pull docker.io/library/postgres:17-alpine
 podman build -t localhost/almanac-fixer:test images/fixer
@@ -20,7 +19,7 @@ bash contrib/isolated-demo/stop-demo.sh
 mise exec -- bash contrib/isolated-demo/launch-demo.sh --fixture-live
 ```
 
-Do not set `CARGO_TARGET_DIR`: binaries use their normal workspace target directories. Fixture-live needs the real supported `claude` CLI; its model endpoint is StubModel, not a paid API. Source, lockfile, controller, wrappers, and offline tests are all included here. Runtime files, logs, generated fixture exports and gate results are kept outside the checkout, by default in `$HOME/.local/state/almanac-isolated-demo`. Set `ALMANAC_DEMO_STATE` to select a different private directory consistently for launch/status/stop/gate. Do not publish that directory. Fixed ports and DB name permit one demo per network namespace.
+The demo runs `almanac-broker`, `almanac-renovate` and `almanac-demo` from `dist/` in the repository root, so rebuild them after changing the source. Fixture-live needs the real supported `claude` CLI; its model endpoint is StubModel, not a paid API. Controller, wrappers, and offline tests are all included here. Runtime files, logs, generated fixture exports and gate results are kept outside the checkout, by default in `$HOME/.local/state/almanac-isolated-demo`. Set `ALMANAC_DEMO_STATE` to select a different private directory consistently for launch/status/stop/gate. Do not publish that directory. Fixed ports and DB name permit one demo per network namespace.
 
 ## Observe a repair
 
@@ -46,12 +45,11 @@ Launch detaches a supervisor and reports only its PID, not readiness. It tracks 
 
 ```sh
 mise exec -- python -m unittest discover -s contrib/isolated-demo -p 'test_*.py' -v
-mise exec -- cargo fmt --manifest-path contrib/isolated-demo/Cargo.toml --check
-mise exec -- cargo clippy --locked --manifest-path contrib/isolated-demo/Cargo.toml --all-targets -- -D warnings
-mise exec -- cargo test --locked --manifest-path contrib/isolated-demo/Cargo.toml
+mise exec -- go vet ./contrib/isolated-demo/...
+mise exec -- golangci-lint run ./contrib/isolated-demo/...
 mise exec -- bash contrib/isolated-demo/run-gate.sh
 ```
 
-Offline Python tests use mocks and no services. The separate recorder runs the exact full `mise exec -- make check`, without filters, in the repository root. It records Git HEAD, working-tree status, actual exit code, timestamps, log path and resource settings (Cargo jobs 2, dev/test debug 0). Status matching is not proof of unchanged dirty/untracked file contents. A stale or interrupted recorder never counts as passed. Signals stop the entire owned gate process group before releasing its lock. Old gate results do not establish acceptance for a new source revision.
+Offline Python tests use mocks and no services. The separate recorder runs the exact full `mise exec -- make check`, without filters, in the repository root. It records Git HEAD, working-tree status, actual exit code, timestamps, log path and resource settings (`GOFLAGS=-p=2`, which builds two packages at a time). Status matching is not proof of unchanged dirty/untracked file contents. A stale or interrupted recorder never counts as passed. Signals stop the entire owned gate process group before releasing its lock. Old gate results do not establish acceptance for a new source revision.
 
 The full gate needs the private Podman Docker API socket (root `/run/podman/podman.sock`, otherwise `$XDG_RUNTIME_DIR/podman/podman.sock`), real Claude CLI, OpenSSL executable and `systemd-analyze`; systemd need not be PID 1. Resource settings reflect a tested 2 CPU/4 GiB development environment, not minimum requirements. Building tools/images requires explicit network setup; the demo workflow and tests use local fakes, not external providers.

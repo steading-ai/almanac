@@ -29,7 +29,7 @@ func (i Item) FiledUnder() (string, bool) { return i.filed, i.filed != "" }
 // IsZero reports whether i names nothing.
 func (i Item) IsZero() bool { return i == Item{} }
 
-// storedItem is an Item as the outbox stores it, which is as the Rust almanac does.
+// storedItem is an Item as the outbox stores it. Rows hold this form, so it must not change.
 type storedItem struct {
 	Named *hostile.Slug `json:"Named,omitempty"`
 	Filed *storedFiled  `json:"Filed,omitempty"`

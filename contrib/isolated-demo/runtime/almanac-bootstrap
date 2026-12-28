@@ -12,18 +12,16 @@ test -f mise.toml
 test -f mise.lock
 
 # These directories must belong to the workspace user, never /root or the image cache.
-export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
-export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
-mkdir -p "$CARGO_HOME" "$RUSTUP_HOME"
-test -w "$CARGO_HOME"
-test -w "$RUSTUP_HOME"
+export GOPATH="${GOPATH:-$HOME/go}"
+export GOCACHE="${GOCACHE:-$HOME/.cache/go-build}"
+mkdir -p "$GOPATH" "$GOCACHE"
+test -w "$GOPATH"
+test -w "$GOCACHE"
 
 mise --version
 mise trust "$PWD/mise.toml"
 mise install --locked
-mise exec -- rustup component add rustfmt clippy
-mise exec -- rustc --version
-mise exec -- cargo --version
+mise exec -- go version
 
 if [[ $# -eq 0 ]]; then
   set -- make check

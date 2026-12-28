@@ -18,8 +18,7 @@ import (
 	"github.com/ivy/almanac/simforge"
 )
 
-// The Rust specification is almanacs/renovate/tests/cli.rs and almanacs/renovate/tests/daemon.rs:
-// the binary as an operator or an agent meets it, and as a service.
+// These specs run the binary as an operator or an agent meets it, and as a service.
 
 // green is a real check suite that finished green, as GitHub delivers it.
 const green = "../../fixtures/check-suite-green.json"

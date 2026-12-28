@@ -15,21 +15,12 @@ hooks {
     steps {
       ["gitleaks"] = secrets
       ["lint"] {
-        glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "Makefile")
+        glob = List("**/*.go", "go.mod", "go.sum", ".golangci.yml")
         check = "make lint"
       }
-      ["go-lint"] {
-        glob = List("**/*.go", "go.mod", "go.sum", ".golangci.yml")
-        check = "make go-lint"
-      }
-      ["go-test"] {
+      ["test"] {
         glob = List("**/*.go", "go.mod", "go.sum")
-        check = "make go-test"
-        depends = "go-lint"
-      }
-      ["test-fast"] {
-        glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "Makefile")
-        check = "make test-fast"
+        check = "make test"
         depends = "lint"
       }
     }

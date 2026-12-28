@@ -6,9 +6,9 @@ So Almanac assumes an agent will be fooled, and arranges things so that being fo
 
 ## Text an attacker wrote is a different type
 
-Anything read from outside is `Untrusted`. It has no way to be read as a string. It cannot be formatted into a prompt or a title, and code that tries does not compile. It can only be narrowed to an answer from a closed set, such as a `bool`. Agent output counts as outside: a model that read hostile text can repeat it.
+Anything read from outside is a `hostile.Of`. It has no way to be read as a string, and it prints as a placeholder. A workflow that puts it in a prompt's instructions or a title does not compile. It can only be narrowed to an answer from a closed set, such as a `bool`. Agent output counts as outside: a model that read hostile text can repeat it.
 
-This moves the rule from reviewers remembering to the compiler refusing. [Your first workflow](first-workflow.md) shows it happening.
+This moves the rule from reviewers remembering to tools refusing. The compiler refuses the most common mistakes. An analyzer, `hostilevet`, refuses more, such as formatting hostile text into a string, and an almanac outside this repository has to run it itself. The rest is refused when the binary starts, before any event, or in a few cases when a run reaches it. [Your first workflow](first-workflow.md) shows it happening, and [Safety rules](safety-rules.md) says what refuses each case.
 
 ## Whatever reads hostile text holds the least
 
@@ -26,7 +26,7 @@ An agent never pushes. It returns a patch, and plain code decides. A patch canno
 
 ## Nothing reads an update too soon
 
-Most malicious releases are found within days. So no agent reads an update until it has cooled, and code that skips the check does not compile, because the agent call requires a proof only the check can produce.
+Most malicious releases are found within days. So no agent reads an update until it has cooled, and a workflow that skips the check does not start. The checker refuses one that can reach a fixer before the release has cooled, and the call itself requires a proof only the check can produce.
 
 ## A reviewer must see all of it
 
@@ -35,7 +35,7 @@ A veto only means something if the reviewer read everything. So a diff too large
 ## What this does not cover
 
 - A patch can still change a test, or a package script CI runs. Limit what branch-triggered workflows can reach.
-- A `narrow` function reads the raw text and is trusted code, so it is reviewed like any other.
+- A narrowing function reads the raw text and is trusted code, so it is reviewed like any other.
 - The `claude` process runs on the host and parses hostile text, so a bug in it is the remaining route from hostile text to the host.
 
 [ADR 1](adrs/0001-agent-sandbox.md) has the evidence behind the sandbox design.

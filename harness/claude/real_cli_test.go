@@ -21,14 +21,13 @@ import (
 	"github.com/ivy/almanac/sandbox/podman"
 )
 
-// image is built by `make go-test-sandbox`.
+// image is built by `make test-sandbox`.
 const image = "localhost/almanac-fixer:test"
 
 var sandboxTools = []string{"mcp__sandbox__exec", "mcp__sandbox__read_file", "mcp__sandbox__write_file"}
 
 // These run the real CLI and real Podman against a stub model: no credential
-// and no spend. They port crates/claude/tests/real_cli.rs, and the checks in
-// docs/adrs/0001-agent-sandbox.md.
+// and no spend. They repeat the checks in docs/adrs/0001-agent-sandbox.md.
 var _ = Describe("The Claude harness, with the real CLI", Label("sandbox"), func() {
 	start := func(turns ...stub.Turn) *stub.Model {
 		model, err := stub.Start(turns...)

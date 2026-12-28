@@ -19,8 +19,8 @@ import (
 	"github.com/ivy/almanac/registry"
 )
 
-// The Rust registry's recorded answers, read in place.
-const fixtures = "../crates/registry/fixtures"
+// fixtures holds the registries' recorded answers.
+const fixtures = "testdata"
 
 func fixture(name string) []byte {
 	content, err := os.ReadFile(filepath.Join(fixtures, name))
@@ -97,7 +97,6 @@ func utc(text string) time.Time {
 	return at
 }
 
-// The scenarios of crates/registry/tests/published.rs.
 var _ = Describe("Published", func() {
 	It("npm", func(ctx SpecContext) {
 		at, known := published(ctx, "/is-odd", "npm-is-odd.json", pkg(registry.Npm, "is-odd", "3.0.1"))
@@ -169,8 +168,6 @@ var _ = Describe("Published", func() {
 		}
 	})
 
-	// Beyond the Rust tests.
-
 	It("says it is almanac", func(ctx SpecContext) {
 		fake := servingFixture("/is-odd", "npm-is-odd.json")
 		_, _, err := fake.registry().Published(ctx, pkg(registry.Npm, "is-odd", "3.0.1"))
@@ -206,8 +203,6 @@ var _ = Describe("Published", func() {
 		Expect(err.Error()).NotTo(ContainSubstring("IGNORE"))
 	})
 
-	// crates/registry/src/http.rs gives its client the same limits as the GitHub client's
-	// a_forge_that_stops_answering_is_unreachable_rather_than_a_hang.
 	It("a registry that stops answering fails the step rather than hanging", func(ctx SpecContext) {
 		r := registry.NewHTTP(registry.Endpoints{Npm: stalltest.Silent()}, stall.After(100*time.Millisecond))
 		_, _, err := r.Published(ctx, pkg(registry.Npm, "is-odd", "3.0.1"))

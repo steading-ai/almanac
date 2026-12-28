@@ -45,10 +45,10 @@ func readTime(context.Context, workflow.Lookup, Build) (cooled.Published, error)
 
 func scanNone(context.Context, *workflow.Scanner) ([]workflow.Found, error) { return nil, nil }
 
-// Each entry is a Rust compile-fail case, named as its file is, that the vocabulary refuses
+// Each entry is a case of docs/safety-rules.md that the vocabulary refuses
 // when a binary starts. tools/hostilevet refuses the same Go when the package is built, and
 // these are what still holds where the analyzer does not run.
-var _ = Describe("The vocabulary, for the Rust compile-fail cases", func() {
+var _ = Describe("The vocabulary, for the safety cases", func() {
 	DescribeTable("refuses, when the binary starts,",
 		func(register func(*vocab.Vocabulary), because string) {
 			v := vocab.New()

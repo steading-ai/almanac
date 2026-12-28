@@ -34,7 +34,6 @@ func verdict(changes ...patch.Change) error {
 	return err
 }
 
-// Ports crates/almanac/tests/patch.rs.
 var _ = Describe("The patch policy", func() {
 	It("a clean repair is accepted", func() {
 		Expect(verdict(write("src/main.rs"), write("Cargo.lock"), remove("src/old.rs"))).To(Succeed())
@@ -176,7 +175,7 @@ var (
 )
 
 // evasions are every way of spelling a denied path so it reaches a denied file while looking
-// like something else, in either case. The Rust tests sample these; here each one is checked.
+// like something else, in either case.
 func evasions() []string {
 	var spelled []string
 	for _, path := range deniedPaths {
@@ -187,7 +186,7 @@ func evasions() []string {
 	return spelled
 }
 
-// safeNames are short lowercase file names, as the Rust tests generate them.
+// safeNames are short lowercase file names.
 func safeNames(random *rand.Rand, n int, extensions ...string) []string {
 	names := make([]string, n)
 	for i := range names {

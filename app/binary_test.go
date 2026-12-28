@@ -14,8 +14,7 @@ import (
 	"github.com/ivy/almanac/internal/pgtest"
 )
 
-// The Rust specification is almanacs/renovate/tests/cli.rs and almanacs/renovate/tests/daemon.rs,
-// run here against almanac-demo, an almanac binary over the sample workflow models.
+// These specs run almanac-demo, an almanac binary over the sample workflow models.
 
 // launch runs almanac-demo with args and nothing in its environment but env and a config file
 // that does not exist.

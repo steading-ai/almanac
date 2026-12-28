@@ -20,9 +20,9 @@ SOURCE = Path(__file__).resolve().parent
 REPO = SOURCE.parents[1]
 DEMO = Path(os.environ.get("ALMANAC_DEMO_STATE",
                            Path.home() / ".local/state/almanac-isolated-demo")).resolve()
-FIXTURE = SOURCE / "target/debug/almanac-demo"
-BROKER = REPO / "target/debug/almanac-broker"
-DAEMON = REPO / "almanacs/renovate/target/debug/almanac-renovate"
+FIXTURE = REPO / "dist/almanac-demo"
+BROKER = REPO / "dist/almanac-broker"
+DAEMON = REPO / "dist/almanac-renovate"
 CONTAINER = "almanac-demo-postgres"
 DATABASE = "postgres://postgres:demo-local@127.0.0.1:55432/almanac_demo"
 CONTROL = "http://127.0.0.1:8810/state"
@@ -49,7 +49,7 @@ def base_env():
     environment = {
         "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
         "HOME": os.environ.get("HOME", "/tmp"),
-        "LANG": "C.UTF-8", "SQLX_OFFLINE": "true",
+        "LANG": "C.UTF-8",
         "ALMANAC_DEMO_STATE": str(DEMO),
         "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"),
     }
@@ -441,13 +441,12 @@ def gate():
     if not socket.exists():
         raise RuntimeError(f"Podman Docker API socket missing: {socket}; full gate not started")
     env.update(DOCKER_HOST=f"unix://{socket}", TESTCONTAINERS_RYUK_DISABLED="true",
-               CARGO_BUILD_JOBS="2", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
+               GOFLAGS="-p=2")
     result = {"command": "mise exec -- make check", "cwd": str(REPO), "started": now(),
               "ended": None, "exit_code": None, "state": "running", "process": identity(os.getpid()),
               "revision": revision.stdout.strip(), "working_tree": tree.stdout,
               "log": str(DEMO / "gate.log"), "docker_host": env["DOCKER_HOST"],
-              "build_environment": {key: env[key] for key in ("CARGO_BUILD_JOBS",
-                                    "CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_TEST_DEBUG")},
+              "build_environment": {"GOFLAGS": env["GOFLAGS"]},
               "revision_command": "git rev-parse HEAD",
               "working_tree_command": "git status --porcelain=v1"}
     save(DEMO / "gate-result.json", result)

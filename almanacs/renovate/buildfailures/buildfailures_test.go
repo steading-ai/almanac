@@ -206,7 +206,6 @@ var _ = Describe("build_failures, on a simulated forge", func() {
 		Expect(w.statuses()).To(BeEmpty())
 	})
 
-	// almanacs/renovate/tests/build_failures.rs: a_conflict_on_a_patched_branch_waits_for_renovate.
 	// Renovate's rebase drops the patch, and a build that fails again is repaired again, so no
 	// person is needed.
 	It("a conflict on a patched branch waits for Renovate", func() {

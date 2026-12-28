@@ -17,12 +17,10 @@ import (
 	"github.com/ivy/almanac/hostile"
 )
 
-// These specs port crates/advisory/tests/validate.rs case for case, under the same names.
-
 const sdk = "@modelcontextprotocol/sdk"
 
-// fixture is a real cve.now entry, shared with the Rust crate.
-const fixture = "../crates/advisory/fixtures/cve-now-entry.json"
+// fixture is a real cve.now entry.
+const fixture = "testdata/cve-now-entry.json"
 
 // feed serves the fixture as cve.now would, and 404 for anything it does not know.
 func feed() *advisory.CveNow {
@@ -150,8 +148,8 @@ var _ = Describe("Compare", func() {
 		Expect(order("Maven", "1.0", "2.0")).To(Equal("incomparable"))
 	})
 
-	// The properties below draw versions from 0.0.0 to 49.49.49, as the Rust proptests do, with
-	// the suite's random seed so a failure can be repeated.
+	// The properties below draw versions from 0.0.0 to 49.49.49, with the suite's
+	// random seed so a failure can be repeated.
 	Context("for any two versions", func() {
 		const cases = 1000
 		var random *rand.Rand

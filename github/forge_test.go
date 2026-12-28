@@ -52,7 +52,6 @@ func lastSegments(writes []simforge.Write) []string {
 }
 
 var _ = Describe("The GitHub forge", func() {
-	// crates/github/tests/client.rs: a_status_is_posted
 	It("posts a status", func(ctx SpecContext) {
 		sim, number := scripted()
 		Expect(forge(sim).Attest(ctx, "k", attest(sim, number))).To(Succeed())
@@ -74,7 +73,6 @@ var _ = Describe("The GitHub forge", func() {
 		Expect(writes[1].Body["state"]).To(Equal("failure"))
 	})
 
-	// crates/github/tests/client.rs: a_patch_lands_as_one_commit_by_the_stable_author
 	It("lands a patch as one commit by the stable author", func(ctx SpecContext) {
 		sim, number := scripted()
 		commit := commitOf(sim, number, branch)
@@ -116,7 +114,6 @@ var _ = Describe("The GitHub forge", func() {
 		Expect(writes[4].Method).To(Equal("PATCH"))
 	})
 
-	// crates/github/tests/client.rs: pushing_to_another_branch_is_refused
 	It("refuses to push to another branch, and writes nothing", func(ctx SpecContext) {
 		sim, number := scripted()
 		err := forge(sim).Push(ctx, "k", commitOf(sim, number, "main"))
@@ -125,7 +122,6 @@ var _ = Describe("The GitHub forge", func() {
 		Expect(sim.Writes()).To(BeEmpty())
 	})
 
-	// crates/github/tests/client.rs: pushing_to_a_fork_is_refused
 	It("refuses to push to a fork, and writes nothing", func(ctx SpecContext) {
 		sim := simforge.Start()
 		DeferCleanup(sim.Close)
@@ -153,7 +149,6 @@ var _ = Describe("The GitHub forge", func() {
 		Expect(sim.Writes()).To(BeEmpty())
 	})
 
-	// crates/github/tests/client.rs: a_branch_that_moved_refuses_the_push
 	It("refuses the push when the branch moved after the patch was checked", func(ctx SpecContext) {
 		sim, number := scripted()
 		commit := commitOf(sim, number, branch)
@@ -163,7 +158,6 @@ var _ = Describe("The GitHub forge", func() {
 		Expect(sim.Writes()).To(BeEmpty())
 	})
 
-	// crates/github/tests/client.rs: a_retry_after_a_crash_recognises_its_own_commit
 	It("recognises its own commit on a retry after a crash", func(ctx SpecContext) {
 		sim, number := scripted()
 		commit := commitOf(sim, number, branch)

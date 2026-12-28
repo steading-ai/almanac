@@ -82,7 +82,6 @@ func fieldTypes(source, typeName string) map[string]string {
 }
 
 var _ = Describe("Generating events from a projection", func() {
-	// xtask/tests/generate.rs: a_string_is_tainted_unless_a_validated_type_is_named
 	It("keeps a string hostile unless a validated type is named", func() {
 		out := generated("fields.title = { path = \"title\" }\nfields.id_text = { path = \"nested.deep\", as = \"Slug\" }")
 		Expect(fieldTypes(out, "Thing")).To(Equal(map[string]string{
@@ -93,12 +92,10 @@ var _ = Describe("Generating events from a projection", func() {
 		Expect(out).To(ContainSubstring(`e.IDText = wire.Field[hostile.Slug](p, "/nested/deep")`))
 	})
 
-	// xtask/tests/generate.rs: a_typo_in_a_path_fails_with_the_path_named
 	It("names the path and the missing part of a typo", func() {
 		Expect(refusal("fields.t = { path = \"nested.dep\" }")).To(Equal("`nested.dep` is not in the spec (no `dep`)"))
 	})
 
-	// xtask/tests/generate.rs: a_validated_type_on_a_non_string_fails
 	It("refuses a validated type on something other than a string", func() {
 		Expect(refusal("fields.n = { path = \"id\", as = \"Slug\" }")).To(Equal("`id` is integer, cannot be `as Slug`"))
 	})
@@ -107,7 +104,6 @@ var _ = Describe("Generating events from a projection", func() {
 		Expect(refusal("fields.t = { path = \"title\", as = \"String\" }")).To(Equal("`String` is not a validated type: name Slug or Sha"))
 	})
 
-	// xtask/tests/generate.rs: generated_enums_keep_an_unknown_variant
 	It("keeps an Unknown value in every enum it generates", func() {
 		out := generated("fields.state = { path = \"state\" }")
 		Expect(out).To(MatchRegexp(`ThingStateUnknown\s+= ThingState\{name: "unknown"\}`))
@@ -116,7 +112,6 @@ var _ = Describe("Generating events from a projection", func() {
 		Expect(out).To(ContainSubstring("hostile.Closed"))
 	})
 
-	// xtask/tests/generate.rs: a_nullable_field_is_optional_or_stays_tainted
 	It("makes a nullable field optional, or keeps it hostile", func() {
 		out := generated("fields.branch = { path = \"branch\", as = \"Slug\" }\nfields.body = { path = \"body\" }\nfields.state = { path = \"state\" }")
 		Expect(fieldTypes(out, "Thing")).To(Equal(map[string]string{
@@ -129,7 +124,6 @@ var _ = Describe("Generating events from a projection", func() {
 		Expect(out).To(ContainSubstring(`wire.OptionalMember[ThingState](p, "/state")`))
 	})
 
-	// xtask/tests/generate.rs: a_list_of_strings_stays_tainted_and_a_list_of_numbers_does_not
 	It("keeps a list of strings hostile, and a list of numbers clean", func() {
 		out := generated("fields.labels = { path = \"labels\", each = \"name\" }\nfields.pulls = { path = \"pulls\", each = \"number\" }")
 		Expect(fieldTypes(out, "Thing")).To(Equal(map[string]string{
@@ -140,12 +134,10 @@ var _ = Describe("Generating events from a projection", func() {
 		Expect(out).To(ContainSubstring(`wire.List[uint64](p, "/pulls", "/number")`))
 	})
 
-	// xtask/tests/generate.rs: a_typo_in_a_list_item_is_named
 	It("names a typo in a list item", func() {
 		Expect(refusal("fields.labels = { path = \"labels\", each = \"nme\" }")).To(Equal("`labels.nme` is not in the spec (no `nme`)"))
 	})
 
-	// xtask/tests/generate.rs: a_projection_can_map_a_rest_response_onto_the_event
 	It("maps a REST response onto the event", func() {
 		out := generated("rest = \"GET /things/{id}\"\nfields.title = { path = \"title\", rest = \"title\" }")
 		Expect(out).To(ContainSubstring(`func (Thing) Operation() string { return "GET /things/{id}" }`))
@@ -156,22 +148,18 @@ var _ = Describe("Generating events from a projection", func() {
 		Expect(generated("fields.title = { path = \"title\" }")).NotTo(ContainSubstring("Projections"))
 	})
 
-	// xtask/tests/generate.rs: a_typo_in_a_rest_path_is_named
 	It("names a typo in a REST path", func() {
 		Expect(refusal("rest = \"GET /things/{id}\"\nfields.title = { path = \"title\", rest = \"titel\" }")).To(Equal("`titel` is not in the spec (no `titel`)"))
 	})
 
-	// xtask/tests/generate.rs: every_field_must_say_where_it_comes_from_in_a_rest_response
 	It("needs every field to say where it is in a REST response", func() {
 		Expect(refusal("rest = \"GET /things/{id}\"\nfields.title = { path = \"title\" }")).To(Equal("Thing.title has no `rest` path"))
 	})
 
-	// xtask/tests/generate.rs: an_operation_that_is_not_in_the_spec_is_named
 	It("names an operation that is not in the spec", func() {
 		Expect(refusal("rest = \"GET /nope\"\nfields.title = { path = \"title\", rest = \"title\" }")).To(Equal("`GET /nope` is not in the spec"))
 	})
 
-	// xtask/tests/generate.rs: a_webhook_that_is_not_in_the_spec_is_named
 	It("names a webhook that is not in the spec", func() {
 		_, err := generate(testDocument(), []byte("[T]\nwebhook = \"nope\"\nkind = \"t\"\n"), "events")
 		Expect(err).To(MatchError("webhook `nope` is not in the spec"))
@@ -219,7 +207,7 @@ var _ = Describe("The eventgen command", func() {
 		before, err := os.ReadFile(out)
 		Expect(err).NotTo(HaveOccurred())
 
-		Expect(run(args("-check"))).To(MatchError(out + " is stale: run `make go-generate` and commit the result"))
+		Expect(run(args("-check"))).To(MatchError(out + " is stale: run `make generate` and commit the result"))
 		Expect(os.ReadFile(out)).To(Equal(before))
 	})
 

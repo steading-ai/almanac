@@ -31,7 +31,7 @@ func (e *Opened) Parse(p *wire.Payload) {
 	e.Title = p.Text("/title")
 }
 
-// Titled is Rust's string_in_observed: an event that keeps a title as plain text.
+// Titled is the case string_in_observed: an event that keeps a title as plain text.
 type Titled struct { // want `the event type Titled could carry free text, because .Title is a string: make it a hostile.Of`
 	Repo  hostile.Slug `json:"repo"`
 	Title string       `json:"title"`
@@ -92,13 +92,13 @@ type Verdict struct {
 	Concerns bool `json:"concerns"`
 }
 
-// Notes is an answer that keeps a reviewer's notes hostile, which is not clean: Rust's
-// untrusted_in_clean.
+// Notes is an answer that keeps a reviewer's notes hostile, which is not clean: the
+// case untrusted_in_clean.
 type Notes struct {
 	Notes hostile.Of[string] `json:"notes"`
 }
 
-// Noted is an answer that keeps a note as plain text: Rust's string_in_clean.
+// Noted is an answer that keeps a note as plain text: the case string_in_clean.
 type Noted struct {
 	Note string `json:"note"`
 }

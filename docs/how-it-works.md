@@ -16,13 +16,13 @@ This is the difference from a system that starts an agent per event, where a bur
 
 ## Gather, then decide
 
-A workflow has two halves. `gather` does the I/O: it reads current state and can call an agent, and everything goes through `Cx`, so it is recorded. `policy` is a plain function from those facts to effects.
+A workflow is a list of steps. Some gather facts: they read current state, measure a release's age, or call an agent, and what they find is recorded. The others decide: rules are tried in order, and the first that matches ends the run with its effects.
 
-The split is what makes a workflow testable. A policy needs no network, so it can be tested as a table. And because every read is recorded, a run can be replayed later, with the policy re-run against what was seen, without calling GitHub or a model.
+The split is what makes a workflow testable. Rules need no network, and a workflow is data, so `outcomes` can list every way a run can end and a test can walk them all. And because every read is recorded, a run can be replayed later, with the rules evaluated against what was seen, without calling GitHub or a model.
 
 ## Effects
 
-A workflow cannot act. Its policy proposes effects from a small closed set, and the runtime checks each against what the workflow declared. Effects are recorded before they are applied, so a crash cannot lose one or apply one twice.
+A workflow cannot act. Its rules propose effects from a small closed set. A workflow whose rules produce a kind it did not declare is refused before the program starts, and the runtime checks each effect again. Effects are recorded before they are applied, so a crash cannot lose one or apply one twice.
 
 Merging is not an effect. Almanac gets a pull request to a mergeable state, and Renovate and the repository's rules do the merge.
 
