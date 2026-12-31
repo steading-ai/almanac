@@ -49,6 +49,7 @@ renovate.json5        Renovate config: updates the workflows' actions and action
 - **Slower tests:** `make test-db`, `make test-sandbox`, and `make test-e2e` need podman, and the last two need the `claude` CLI. None calls a model. `make test-scaffold` compiles a new almanac. `make check` runs them all.
 - **Accept compile-fail output:** `TRYBUILD=overwrite cargo test -p fails`, then read every changed `.stderr`. A case must fail for its intended reason, not for an unrelated error.
 - **Try an almanac:** `cargo run -- synth` inside `almanacs/renovate`.
+- **Cloud sessions:** Claude Code on the web builds each session on a fresh machine with none of your tools. To make a session ready for this repository, put `cd almanac && .claude/cloud/setup.sh` in the environment's setup script, since the script starts one directory above the checkout. Then add the hosts in `.claude/cloud/hosts.txt` to the environment's allowed domains. `.claude/settings.json` has a SessionStart hook that puts the pinned tools on the session's PATH and starts Docker. Claude Code loads no repository's hooks in a session with several repositories, so use one repository per session or run `.claude/cloud/session-start.sh` yourself.
 
 ## Working in the open
 
